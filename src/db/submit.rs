@@ -291,4 +291,104 @@ impl Database {
                 .map(|_| ()),
         )
     }
+
+    pub async fn create_tag(&self, name: &str, category: &str) -> DbResult<()> {
+        convert_result(
+            sqlx::query!("INSERT INTO tags (title, category_id) SELECT $1, tag_categories.id FROM tag_categories WHERE tag_categories.title = $2", name, category)
+                .execute(&self.pool)
+                .await
+                .map(|_| ())
+        )
+    }
+
+    pub async fn edit_tag(&self, name: &str, new_name: &str, category: &str) -> DbResult<()> {
+        convert_result(
+            sqlx::query!(
+                "
+                UPDATE tags
+                SET title = $2, category_id = (SELECT id FROM tag_categories WHERE title = $3)
+                WHERE title = $1
+                ",
+                name,
+                new_name,
+                category
+            )
+            .execute(&self.pool)
+            .await
+            .map(|_| ()),
+        )
+    }
+
+    pub async fn delete_tag(&self, name: &str) -> DbResult<()> {
+        convert_result(
+            sqlx::query!("DELETE FROM tags WHERE title = $1", name)
+                .execute(&self.pool)
+                .await
+                .map(|_| ()),
+        )
+    }
+
+    pub async fn create_tag_category(
+        &self,
+        name: &str,
+        panel_only: bool,
+        order: i32,
+    ) -> DbResult<()> {
+        convert_result(
+            sqlx::query!(
+                "INSERT INTO tag_categories (title, panel_only, \"order\") VALUES ($1, $2, $3)",
+                name,
+                panel_only,
+                order
+            )
+            .execute(&self.pool)
+            .await
+            .map(|_| ()),
+        )
+    }
+
+    pub async fn edit_tag_category(
+        &self,
+        name: &str,
+        new_name: &str,
+        panel_only: bool,
+        order: i32,
+    ) -> DbResult<()> {
+        convert_result(
+            sqlx::query!(
+                "
+                UPDATE tag_categories
+                SET title = $2, panel_only = $3, \"order\" = $4
+                WHERE title = $1
+                ",
+                name,
+                new_name,
+                panel_only,
+                order
+            )
+            .execute(&self.pool)
+            .await
+            .map(|_| ()),
+        )
+    }
+
+    pub async fn delete_tag_category(&self, name: &str) -> DbResult<()> {
+        convert_result(
+            sqlx::query!("DELETE FROM tag_categories WHERE title = $1", name)
+                .execute(&self.pool)
+                .await
+                .map(|_| ()),
+        )
+    }
+
+    pub async fn get_tags_names_in_category_by_name(
+        &self,
+        category: &str,
+    ) -> DbResult<Vec<String>> {
+        query_scalar_all!(
+            self,
+            "SELECT tags.title FROM tags JOIN tag_categories ON tag_categories.id = tags.category_id WHERE tag_categories.title = $1",
+            category
+        )
+    }
 }

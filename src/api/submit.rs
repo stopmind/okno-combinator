@@ -170,13 +170,8 @@ pub async fn get_tags_category(
     State(ctx): State<ApiCtx>,
     Path(category): Path<String>,
 ) -> ApiResult {
-    let result = match ctx.db.get_tags_category_by_title(&category).await {
-        Err(err) if err.is_not_found() => return Ok(StatusCode::NOT_FOUND.into_response()),
-        Err(err) => return Err(err.into()),
-        Ok(cat) => cat,
-    };
-
-    Ok(Json(result).into_response())
+    let response = ctx.db.get_tags_names_in_category_by_name(&category).await?;
+    Ok(Json(response).into_response())
 }
 
 async fn get_cover_url_from_url(client: &Client, url: Url) -> ApiResult<Url> {

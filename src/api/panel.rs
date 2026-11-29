@@ -2,6 +2,7 @@ use crate::{
     api::{
         ApiContext, ApiCtx, ApiResult,
         submit::{SubmissionResponse, format_cover_image},
+        utils,
     },
     db::{DbResult, SubmissionStatus, User, UserId},
     login::Token,
@@ -77,8 +78,17 @@ fn auth_scheme(ctx: ApiCtx) -> Router<ApiCtx> {
         .route("/submissions/{id}/edit", post(edit_submission))
         .route("/submissions/{id}/reviews", post(review_submission))
         .route("/submissions/{id}/reviews/{review_id}/delete", post(delete_submission_review))
-
-
+        .route("/gamejams", post(add_gamejam))
+        .route("/gamejams/{id}/content", post(set_gamejam_content))
+        .route("/community/content", post(add_community_content))
+        .route("/community/content/{id}/remove", post(remove_community_content))
+        .route("/tags", post(create_tag))
+        .route("/tags/{id}/edit", post(edit_tag))
+        .route("/tags/{id}/delete", post(delete_tag))
+        .route("/tags/categories", post(create_category))
+        .route("/tags/categories/", post(create_category))
+        .route("/tags/categories/{id}/edit", post(edit_category))
+        .route("/tags/categories/{id}/delete", post(delete_category))
         .layer(middleware::from_fn_with_state(ctx, auth))
 }
 
@@ -301,5 +311,142 @@ async fn delete_submission_review(
     Path((_, id)): Path<(i32, i32)>,
 ) -> ApiResult {
     ctx.db.delete_submission_review(id).await?;
+    Ok(StatusCode::OK.into_response())
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct GameJamPayload {
+    start_date: NaiveDate,
+    end_date: NaiveDate,
+    link: String,
+    content: Vec<String>,
+}
+
+async fn add_gamejam(State(ctx): State<ApiCtx>, Json(payload): Json<GameJamPayload>) -> ApiResult {
+    let name = payload.link.trim_prefix("https://itch.io/jam/");
+    let title = utils::get_title_from_meta(&ctx.client, payload.link.parse()?).await?;
+    let id = ctx
+        .db
+        .create_gamejam(
+            name,
+            &title,
+            &payload.link,
+            payload.start_date,
+            payload.end_date,
+        )
+        .await?;
+
+    ctx.db.set_gamejam_content(id, &payload.content).await?;
+
+    Ok((StatusCode::OK, Json(id)).into_response())
+}
+
+async fn set_gamejam_content(
+    State(ctx): State<ApiCtx>,
+    Path(name): Path<String>,
+    Json(content_names): Json<Vec<String>>,
+) -> ApiResult {
+    let id = ctx.db.get_gamejam_id_from_name(&name).await?;
+    ctx.db.set_gamejam_content(id, &content_names).await?;
+    Ok(StatusCode::OK.into_response())
+}
+
+#[derive(Deserialize)]
+struct CommunityContentPayload {
+    pub link: String,
+    pub author: String,
+    pub label: String,
+    pub description: String,
+}
+
+async fn add_community_content(
+    State(ctx): State<ApiCtx>,
+    Json(payload): Json<CommunityContentPayload>,
+) -> ApiResult {
+    let name = format!("{}-{}", payload.author, payload.label.replace(' ', "-")).to_lowercase();
+    ctx.db
+        .add_community_content(
+            &name,
+            &payload.link,
+            &payload.author,
+            &payload.label,
+            &payload.description,
+        )
+        .await?;
+    Ok(Json(name).into_response())
+}
+
+async fn remove_community_content(
+    State(ctx): State<ApiCtx>,
+    Path(name): Path<String>,
+) -> ApiResult {
+    ctx.db.remove_community_content(&name).await?;
+    Ok(StatusCode::OK.into_response())
+}
+
+#[derive(Deserialize)]
+struct TagRequest {
+    tag: String,
+    category: String,
+}
+
+async fn create_tag(State(ctx): State<ApiCtx>, Json(request): Json<TagRequest>) -> ApiResult {
+    ctx.db.create_tag(&request.tag, &request.category).await?;
+    Ok(StatusCode::OK.into_response())
+}
+
+async fn edit_tag(
+    State(ctx): State<ApiCtx>,
+    Path(tag): Path<String>,
+    Json(request): Json<TagRequest>,
+) -> ApiResult {
+    ctx.db
+        .edit_tag(&tag, &request.tag, &request.category)
+        .await?;
+    Ok(StatusCode::OK.into_response())
+}
+
+async fn delete_tag(State(ctx): State<ApiCtx>, Path(tag): Path<String>) -> ApiResult {
+    ctx.db.delete_tag(&tag).await?;
+    Ok(StatusCode::OK.into_response())
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct CategoryRequest {
+    category: String,
+    panel_only: bool,
+    order: i32,
+}
+
+async fn create_category(
+    State(ctx): State<ApiCtx>,
+    Json(request): Json<CategoryRequest>,
+) -> ApiResult {
+    ctx.db
+        .create_tag_category(&request.category, request.panel_only, request.order)
+        .await?;
+    Ok(StatusCode::OK.into_response())
+}
+
+async fn edit_category(
+    State(ctx): State<ApiCtx>,
+    Path(category): Path<String>,
+    Json(request): Json<CategoryRequest>,
+) -> ApiResult {
+    ctx.db
+        .edit_tag_category(
+            &category,
+            &request.category,
+            request.panel_only,
+            request.order,
+        )
+        .await?;
+    Ok(StatusCode::OK.into_response())
+}
+
+async fn delete_category(State(ctx): State<ApiCtx>, Path(category): Path<String>) -> ApiResult {
+    ctx.db.delete_tag_category(&category).await?;
     Ok(StatusCode::OK.into_response())
 }
