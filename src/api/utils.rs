@@ -38,7 +38,7 @@ pub async fn get_title_from_meta(client: &Client, url: Url) -> ApiResult<String>
     let selector = Selector::parse("meta[property=\"og:title\"]").unwrap();
 
     dom.select(&selector)
-        .filter_map(|element| element.attr("og:title"))
+        .filter_map(|element| element.attr("content"))
         .next()
         .map(String::from)
         .ok_or_else(|| ApiError::Other(format!("can't get title for link {url}")))
