@@ -12,13 +12,13 @@ use futures::{StreamExt, TryStreamExt, stream};
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
 use url::Url;
+use crate::db::SubmissionWithTags;
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SubmissionResponse {
     #[serde(flatten)]
-    pub base: Submission,
-    pub tags: Vec<String>,
+    pub base: SubmissionWithTags,
     pub cover_image: String,
 }
 
@@ -39,13 +39,12 @@ pub fn format_cover_image(id: i32) -> String {
 pub async fn get_submissions(State(ctx): State<ApiCtx>) -> ApiResult {
     let submissions = ctx
         .db
-        .get_submissions_without_status(SubmissionStatus::Unverified)
+        .get_submissions_with_tags_without_status(SubmissionStatus::Unverified)
         .await?;
     let model: Vec<_> = stream::iter(submissions)
         .then(async |base| -> DbResult<SubmissionResponse> {
             Ok(SubmissionResponse {
-                tags: ctx.db.get_submission_tags_titles(base.id).await?,
-                cover_image: format_cover_image(base.id),
+                cover_image: format_cover_image(base.base.id),
                 base,
             })
         })
@@ -80,16 +79,18 @@ pub async fn submit(State(ctx): State<ApiCtx>, Json(submit_req): Json<SubmitRequ
     ctx.db.add_submission_tags(id, &tags_id).await?;
 
     let response = SubmissionResponse {
-        base: Submission {
-            id,
-            status: SubmissionStatus::Pending,
-            name: submit_req.name,
-            link: submit_req.link,
-            date,
-            author: submit_req.author,
-            additional_info: submit_req.additional_info,
+        base: SubmissionWithTags {
+            base: Submission {
+                id,
+                status: SubmissionStatus::Pending,
+                name: submit_req.name,
+                link: submit_req.link,
+                date,
+                author: submit_req.author,
+                additional_info: submit_req.additional_info,
+            },
+            tags: submit_req.tags,
         },
-        tags: submit_req.tags,
         cover_image: format_cover_image(id),
     };
 

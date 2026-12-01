@@ -221,13 +221,12 @@ async fn set_user_password(
 }
 
 async fn get_submissions(State(ctx): State<ApiCtx>) -> ApiResult {
-    let submissions = ctx.db.get_all_submissions().await?;
+    let submissions = ctx.db.get_submissions_with_tags().await?;
     let model: Vec<_> = stream::iter(submissions)
         .then(
             async |base| -> DbResult<crate::api::submit::SubmissionResponse> {
                 Ok(SubmissionResponse {
-                    tags: ctx.db.get_submission_tags_titles(base.id).await?,
-                    cover_image: format_cover_image(base.id),
+                    cover_image: format_cover_image(base.base.id),
                     base,
                 })
             },

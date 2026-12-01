@@ -27,6 +27,15 @@ pub struct Submission {
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct SubmissionWithTags {
+    #[serde(flatten)]
+    pub base: Submission,
+    pub tags: Vec<String>,
+}
+
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Review {
     pub id: i32,
     pub submission_id: i32,
@@ -144,6 +153,47 @@ impl Database {
         query_as_all!(self, Submission, "SELECT * FROM submissions")
     }
 
+    pub async fn get_submissions_with_tags(
+        &self,
+    ) -> DbResult<Vec<SubmissionWithTags>> {
+        struct Inner {
+            id: i32,
+            status: SubmissionStatus,
+            name: String,
+            link: String,
+            date: NaiveDate,
+            author: String,
+            additional_info: Option<String>,
+            tags: Option<Vec<String>>,
+        }
+
+        let data =  query_as_all!(
+            self,
+            Inner,
+"SELECT *, ARRAY(
+    SELECT title
+    FROM tags
+    INNER JOIN submission_tag ON tags.id = tag_id
+    WHERE submission_id = submissions.id
+) AS tags
+FROM submissions")?;
+
+        Ok(data.into_iter()
+            .map(|i| SubmissionWithTags {
+                base: Submission {
+                    id: i.id,
+                    status: i.status,
+                    name: i.name,
+                    link: i.link,
+                    date: i.date,
+                    author: i.author,
+                    additional_info: i.additional_info,
+                },
+                tags: i.tags.unwrap_or_default(),
+            })
+            .collect())
+    }
+
     pub async fn get_submission(&self, sub_id: i32) -> DbResult<Submission> {
         query_as_one!(
             self,
@@ -194,16 +244,48 @@ impl Database {
         )
     }
 
-    pub async fn get_submissions_without_status(
+    pub async fn get_submissions_with_tags_without_status(
         &self,
         status: SubmissionStatus,
-    ) -> DbResult<Vec<Submission>> {
-        query_as_all!(
+    ) -> DbResult<Vec<SubmissionWithTags>> {
+        struct Inner {
+            id: i32,
+            status: SubmissionStatus,
+            name: String,
+            link: String,
+            date: NaiveDate,
+            author: String,
+            additional_info: Option<String>,
+            tags: Option<Vec<String>>,
+        }
+
+        let data =  query_as_all!(
             self,
-            Submission,
-            "SELECT * FROM submissions WHERE status != $1",
+            Inner,
+"SELECT *, ARRAY(
+    SELECT title
+    FROM tags
+    INNER JOIN submission_tag ON tags.id = tag_id
+    WHERE submission_id = submissions.id
+) AS tags
+FROM submissions WHERE status != $1",
             status
-        )
+        )?;
+
+        Ok(data.into_iter()
+            .map(|i| SubmissionWithTags {
+                base: Submission {
+                    id: i.id,
+                    status: i.status,
+                    name: i.name,
+                    link: i.link,
+                    date: i.date,
+                    author: i.author,
+                    additional_info: i.additional_info,
+                },
+                tags: i.tags.unwrap_or_default(),
+            })
+            .collect())
     }
 
     pub async fn get_submission_reviews(&self, sub_id: i32) -> DbResult<Vec<Review>> {
