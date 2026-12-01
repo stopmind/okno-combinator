@@ -116,7 +116,10 @@ pub async fn serve(db: Arc<Database>, login: Arc<Login>, config: &Config) {
     let ctx = Arc::new(ApiContext {
         db,
         login,
-        client: reqwest::Client::new(),
+        client: reqwest::Client::builder()
+            .http1_only()
+            .build()
+            .unwrap()
     });
     let router = scheme(ctx);
 
