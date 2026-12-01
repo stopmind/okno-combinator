@@ -36,11 +36,11 @@ type ApiCtx = Arc<ApiContext>;
 
 #[derive(Error, Debug)]
 pub enum ApiError {
-    #[error("db error: {0}")]
+    #[error("db error: {0:?}")]
     DbError(#[from] DbError),
-    #[error("request to third-party api failed: {0}")]
+    #[error("request to third-party api failed: {0:?}")]
     ReqwestError(#[from] reqwest::Error),
-    #[error("failed to parse url: {0}")]
+    #[error("failed to parse url: {0:?}")]
     UrlParseError(#[from] url::ParseError),
     #[error("{0}")]
     Other(String),
