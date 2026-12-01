@@ -1,5 +1,6 @@
 /target
 /.idea
+/cargo_cache
 config.toml
 Cargo.lock
 .env
