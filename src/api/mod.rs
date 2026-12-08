@@ -1,7 +1,7 @@
 use crate::{
     config::Config,
     db::{Database, DbError},
-    login::Login,
+    oknoid::AuthError,
 };
 use axum::{
     Router,
@@ -12,7 +12,8 @@ use axum::{
     routing::{get, post},
 };
 use log::{error, info};
-use reqwest::StatusCode;
+use old::*;
+use reqwest::{Client, StatusCode};
 use std::{io, path::Path, sync::Arc};
 use thiserror::Error;
 use tokio::{
@@ -21,15 +22,13 @@ use tokio::{
 };
 use tower_http::cors::CorsLayer;
 
-mod gamejams;
-mod panel;
-mod submit;
-mod utils;
+mod old;
+mod v2;
 
 struct ApiContext {
     db: Arc<Database>,
-    login: Arc<Login>,
-    client: reqwest::Client,
+    client: Client,
+    config: Config,
 }
 
 type ApiCtx = Arc<ApiContext>;
@@ -42,6 +41,8 @@ pub enum ApiError {
     ReqwestError(#[from] reqwest::Error),
     #[error("failed to parse url: {0:?}")]
     UrlParseError(#[from] url::ParseError),
+    #[error("auth error: {0}")]
+    Auth(#[from] AuthError),
     #[error("{0}")]
     Other(String),
 }
@@ -54,8 +55,12 @@ impl From<&str> for ApiError {
 
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
-        error!("error response: {}", self);
-        StatusCode::INTERNAL_SERVER_ERROR.into_response()
+        use ApiError::*;
+
+        match self {
+            Auth(AuthError::Unauthorized) => StatusCode::UNAUTHORIZED.into_response(),
+            _ => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+        }
     }
 }
 
@@ -112,18 +117,15 @@ fn open_unix_socket(path: &Path) -> io::Result<UnixListener> {
     UnixListener::bind(path)
 }
 
-pub async fn serve(db: Arc<Database>, login: Arc<Login>, config: &Config) {
+pub async fn serve(db: Arc<Database>, config: Config) {
     let ctx = Arc::new(ApiContext {
         db,
-        login,
-        client: reqwest::Client::builder()
-            .http1_only()
-            .build()
-            .unwrap()
+        config,
+        client: reqwest::Client::builder().http1_only().build().unwrap(),
     });
-    let router = scheme(ctx);
+    let router = scheme(ctx.clone());
 
-    let tcp = match TcpListener::bind(&config.listen_addr).await {
+    let tcp = match TcpListener::bind(&ctx.config.listen_addr).await {
         Ok(listener) => listener,
         Err(error) => {
             error!("failed to open tcp socket: {}", error);
@@ -131,7 +133,7 @@ pub async fn serve(db: Arc<Database>, login: Arc<Login>, config: &Config) {
         }
     };
 
-    let unix = match open_unix_socket(&config.unix_path) {
+    let unix = match open_unix_socket(&ctx.config.unix_path) {
         Ok(listener) => listener,
         Err(error) => {
             error!("failed to open unix socket: {}", error);
@@ -142,10 +144,10 @@ pub async fn serve(db: Arc<Database>, login: Arc<Login>, config: &Config) {
     let tcp_join = tokio::spawn(axum::serve(tcp, router.clone()).into_future());
     let unix_future = axum::serve(unix, router).into_future();
 
-    info!("listening on addr: http://{}", config.listen_addr);
+    info!("listening on addr: http://{}", ctx.config.listen_addr);
     info!(
         "listening unix domain socket: {}",
-        config.unix_path.display()
+        ctx.config.unix_path.display()
     );
 
     select! {

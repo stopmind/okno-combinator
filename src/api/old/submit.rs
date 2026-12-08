@@ -1,6 +1,6 @@
 use crate::{
     api::{ApiContext, ApiCtx, ApiError, ApiResult, utils},
-    db::{DbResult, Submission, SubmissionStatus},
+    db::{DbResult, Submission, SubmissionStatus, SubmissionWithTags},
 };
 use axum::{
     Json,
@@ -12,7 +12,6 @@ use futures::{StreamExt, TryStreamExt, stream};
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
 use url::Url;
-use crate::db::SubmissionWithTags;
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]

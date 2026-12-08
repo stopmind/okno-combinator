@@ -1,6 +1,7 @@
 use serde::Deserialize;
 use std::{env, fs, io, path::PathBuf};
 use thiserror::Error;
+use url::Url;
 
 const CONFIG_PATH_VAR: &str = "OKNO_COMBINATOR_CONFIG";
 const DEFAULT_CONFIG_PATH: &str = "/etc/okno-combinator.toml";
@@ -23,6 +24,7 @@ pub struct Config {
     pub database_url: String,
     pub listen_addr: String,
     pub unix_path: PathBuf,
+    pub oknoid_base: Url,
 }
 
 impl Config {

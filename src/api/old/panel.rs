@@ -1,11 +1,12 @@
 use crate::{
     api::{
-        ApiContext, ApiCtx, ApiResult,
+        ApiCtx, ApiError, ApiResult,
         submit::{SubmissionResponse, format_cover_image},
         utils,
     },
-    db::{DbResult, SubmissionStatus, User, UserId},
-    login::Token,
+    db::{DbResult, SubmissionStatus},
+    oknoid,
+    oknoid::{AuthError, Role},
 };
 use axum::{
     Json, Router,
@@ -32,44 +33,18 @@ pub async fn auth(
     req: Request,
     next: Next,
 ) -> ApiResult {
-    auth_base(&ctx, &cookies)?;
-    Ok(next.run(req).await)
-}
+    let cookie = cookies.get(TOKEN_COOKIE).ok_or("no auth cookie set")?;
+    let user = oknoid::auth_user(&ctx.config, &ctx.client, cookie.value()).await?;
 
-pub async fn admin_auth(
-    State(ctx): State<ApiCtx>,
-    cookies: CookieJar,
-    req: Request,
-    next: Next,
-) -> ApiResult {
-    let user = auth_base(&ctx, &cookies)?;
-    let user = ctx.db.get_user(user).await?;
-    if user.admin {
+    if user.roles.contains(&Role::SubmitModerator) {
         Ok(next.run(req).await)
     } else {
-        Ok(StatusCode::FORBIDDEN.into_response())
+        Err(ApiError::Auth(AuthError::Unauthorized))
     }
-}
-
-fn auth_base(ctx: &ApiContext, cookies: &CookieJar) -> ApiResult<UserId> {
-    let cookie = cookies.get(TOKEN_COOKIE).ok_or("no auth cookie set")?;
-    let token = Token::try_from_base64(cookie.value()).ok_or("invalid token")?;
-
-    let user_id = ctx.login.check_token(&token).ok_or("unknown token")?;
-
-    Ok(user_id)
 }
 
 #[rustfmt::skip]
 pub fn scheme(ctx: ApiCtx) -> Router<ApiCtx> {
-    Router::new()
-        .route("/login", post(login))
-        .merge(auth_scheme(ctx.clone()))
-        .merge(admin_scheme(ctx))
-}
-
-#[rustfmt::skip]
-fn auth_scheme(ctx: ApiCtx) -> Router<ApiCtx> {
     Router::new()
         .route("/check_login", get(async || StatusCode::OK))
         .route("/submissions", get(get_submissions))
@@ -90,71 +65,16 @@ fn auth_scheme(ctx: ApiCtx) -> Router<ApiCtx> {
         .route("/tags/categories/{id}/edit", post(edit_category))
         .route("/tags/categories/{id}/delete", post(delete_category))
         .layer(middleware::from_fn_with_state(ctx, auth))
-}
-
-#[rustfmt::skip]
-fn admin_scheme(ctx: ApiCtx) -> Router<ApiCtx> {
-    Router::new()
-        .route("/users", get(get_users))
-        .route("/users/add", post(add_user))
-        .route("/users/{id}",
-            get(get_user).delete(delete_user)
-        )
-        .route("/users/{id}/kick", post(kick_user))
-        .route("/users/{id}/locked", post(lock_user))
-        .route("/users/{id}/password", post(set_user_password))
-        .layer(middleware::from_fn_with_state(ctx, admin_auth))
-}
-
-#[derive(Deserialize)]
-struct LoginPayload {
-    username: String,
-    password: String,
-}
-
-#[derive(Deserialize)]
-struct AddUserPayload {
-    username: String,
-    password: String,
+        .route("/login", post(login))
 }
 
 #[derive(Serialize)]
 struct LoginResponse {
-    id: UserId,
-    token: String,
-    admin: bool,
+    is_moderator: bool,
 }
 
-#[derive(Serialize)]
-struct UserResponse {
-    id: UserId,
-    username: String,
-    locked: bool,
-    admin: bool,
-}
-
-impl From<User> for UserResponse {
-    fn from(user: User) -> Self {
-        UserResponse {
-            id: user.id,
-            username: user.username,
-            locked: user.locked,
-            admin: user.admin,
-        }
-    }
-}
-
-async fn login(State(ctx): State<ApiCtx>, Json(payload): Json<LoginPayload>) -> ApiResult {
-    let user = ctx.db.get_user_by_name(&payload.username).await?;
-    if user.password != payload.password {
-        return Ok(StatusCode::UNAUTHORIZED.into_response());
-    }
-
-    if user.locked {
-        return Ok(StatusCode::FORBIDDEN.into_response());
-    }
-
-    let token = ctx.login.new_token(user.id).base64();
+async fn login(State(ctx): State<ApiCtx>, Json(token): Json<String>) -> ApiResult {
+    let user = oknoid::auth_user(&ctx.config, &ctx.client, &token).await?;
 
     let cookie = Cookie::build((TOKEN_COOKIE, token.clone()))
         .http_only(true)
@@ -162,62 +82,10 @@ async fn login(State(ctx): State<ApiCtx>, Json(payload): Json<LoginPayload>) -> 
         .secure(true)
         .to_string();
     let response = LoginResponse {
-        id: user.id,
-        admin: user.admin,
-        token,
+        is_moderator: user.roles.contains(&Role::SubmitModerator),
     };
 
     Ok(([(header::SET_COOKIE, cookie)], Json(response)).into_response())
-}
-
-async fn get_users(State(ctx): State<ApiCtx>) -> ApiResult {
-    let users = ctx.db.get_all_users().await?;
-    let response: Vec<_> = users.into_iter().map(UserResponse::from).collect();
-
-    Ok(Json(response).into_response())
-}
-
-async fn get_user(State(ctx): State<ApiCtx>, Path(id): Path<UserId>) -> ApiResult {
-    let user = ctx.db.get_user(id).await?;
-    Ok(Json(UserResponse::from(user)).into_response())
-}
-
-async fn delete_user(State(ctx): State<ApiCtx>, Path(id): Path<UserId>) -> ApiResult {
-    ctx.db.delete_user(id).await?;
-    Ok(StatusCode::OK.into_response())
-}
-
-async fn add_user(State(ctx): State<ApiCtx>, Json(payload): Json<AddUserPayload>) -> ApiResult {
-    ctx.db
-        .create_user(&payload.username, &payload.password, false)
-        .await?;
-    Ok(StatusCode::OK.into_response())
-}
-
-async fn kick_user(State(ctx): State<ApiCtx>, Path(id): Path<UserId>) -> ApiResult {
-    ctx.login.revoke_token(id);
-    Ok(StatusCode::OK.into_response())
-}
-
-async fn lock_user(
-    State(ctx): State<ApiCtx>,
-    Path(id): Path<UserId>,
-    Json(lock): Json<bool>,
-) -> ApiResult {
-    if lock {
-        ctx.login.revoke_token(id);
-    }
-    ctx.db.set_user_lock(id, lock).await?;
-    Ok(StatusCode::OK.into_response())
-}
-
-async fn set_user_password(
-    State(ctx): State<ApiCtx>,
-    Path(id): Path<UserId>,
-    Json(password): Json<String>,
-) -> ApiResult {
-    ctx.db.set_user_password(id, &password).await?;
-    Ok(StatusCode::OK.into_response())
 }
 
 async fn get_submissions(State(ctx): State<ApiCtx>) -> ApiResult {

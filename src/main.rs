@@ -3,9 +3,9 @@ extern crate core;
 pub mod api;
 mod config;
 mod db;
-mod login;
+mod oknoid;
 
-use crate::{config::Config, db::Database, login::Login};
+use crate::{config::Config, db::Database};
 use log::LevelFilter;
 use std::sync::Arc;
 
@@ -15,11 +15,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let config = Config::load()?;
     let db = Arc::new(Database::connect(&config.database_url).await?);
-    let login = Arc::new(Login::new());
 
-    tokio::spawn(login.clone().worker());
-
-    api::serve(db, login, &config).await;
+    api::serve(db, config).await;
 
     Ok(())
 }
