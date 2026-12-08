@@ -15,7 +15,7 @@ use axum::{
     middleware,
     middleware::Next,
     response::IntoResponse,
-    routing::{get, post},
+    routing::{delete, get, post},
 };
 use axum_extra::extract::{
     CookieJar,
@@ -48,6 +48,7 @@ pub fn scheme(ctx: ApiCtx) -> Router<ApiCtx> {
     Router::new()
         .route("/check_login", get(async || StatusCode::OK))
         .route("/submissions", get(get_submissions))
+        .route("/submissions/{id}", delete(delete_submission))
         .route("/submissions/{id}/reject", post(reject_submission))
         .route("/submissions/{id}/pend", post(pend_submission))
         .route("/submissions/{id}/edit", post(edit_submission))
@@ -91,14 +92,12 @@ async fn login(State(ctx): State<ApiCtx>, Json(token): Json<String>) -> ApiResul
 async fn get_submissions(State(ctx): State<ApiCtx>) -> ApiResult {
     let submissions = ctx.db.get_submissions_with_tags().await?;
     let model: Vec<_> = stream::iter(submissions)
-        .then(
-            async |base| -> DbResult<crate::api::submit::SubmissionResponse> {
-                Ok(SubmissionResponse {
-                    cover_image: format_cover_image(base.base.id),
-                    base,
-                })
-            },
-        )
+        .then(async |base| -> DbResult<SubmissionResponse> {
+            Ok(SubmissionResponse {
+                cover_image: format_cover_image(base.base.id),
+                base,
+            })
+        })
         .try_collect()
         .await?;
 
@@ -106,13 +105,20 @@ async fn get_submissions(State(ctx): State<ApiCtx>) -> ApiResult {
 }
 
 async fn reject_submission(State(ctx): State<ApiCtx>, Path(id): Path<i32>) -> ApiResult {
+    ctx.db
+        .set_submission_status(id, SubmissionStatus::Rejected)
+        .await?;
+    Ok(StatusCode::OK.into_response())
+}
+
+async fn delete_submission(State(ctx): State<ApiCtx>, Path(id): Path<i32>) -> ApiResult {
     ctx.db.delete_submission(id).await?;
     Ok(StatusCode::OK.into_response())
 }
 
 async fn pend_submission(State(ctx): State<ApiCtx>, Path(id): Path<i32>) -> ApiResult {
     ctx.db
-        .set_submission_status(id, SubmissionStatus::Pending)
+        .set_submission_status(id, SubmissionStatus::Verified)
         .await?;
     Ok(StatusCode::OK.into_response())
 }

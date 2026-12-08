@@ -1,2 +1,3 @@
 [macros.type-overrides]
 submission_status = "crate::db::submit::SubmissionStatus"
+"submission_status[]" = "&[crate::db::submit::SubmissionStatus]"

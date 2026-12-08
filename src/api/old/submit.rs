@@ -81,7 +81,7 @@ pub async fn submit(State(ctx): State<ApiCtx>, Json(submit_req): Json<SubmitRequ
         base: SubmissionWithTags {
             base: Submission {
                 id,
-                status: SubmissionStatus::Pending,
+                status: SubmissionStatus::Unverified,
                 name: submit_req.name,
                 link: submit_req.link,
                 date,

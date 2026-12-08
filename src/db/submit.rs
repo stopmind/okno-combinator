@@ -1,16 +1,34 @@
 use super::{Database, DbResult, convert_result};
 use crate::{query_as_all, query_as_one, query_scalar_all, query_scalar_one};
 use chrono::NaiveDate;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use sqlx::Type;
+use std::str::FromStr;
+use thiserror::Error;
 
-#[derive(Copy, Clone, Eq, PartialEq, Debug, Type, Serialize)]
+#[derive(Copy, Clone, Eq, PartialEq, Debug, Type, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 #[sqlx(rename_all = "camelCase", type_name = "submission_status")]
 pub enum SubmissionStatus {
-    Pending,
     Unverified,
-    Reviewed,
+    Verified,
+    Rejected,
+}
+
+#[derive(Error, Debug)]
+#[error("invalid submission status: {0}")]
+pub struct UnknownStatus(String);
+
+impl FromStr for SubmissionStatus {
+    type Err = UnknownStatus;
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        match s {
+            "unverified" => Ok(SubmissionStatus::Unverified),
+            "verified" => Ok(SubmissionStatus::Verified),
+            "rejected" => Ok(SubmissionStatus::Rejected),
+            _ => Err(UnknownStatus(s.to_owned())),
+        }
+    }
 }
 
 #[derive(Debug, Serialize)]
@@ -32,7 +50,6 @@ pub struct SubmissionWithTags {
     pub base: Submission,
     pub tags: Vec<String>,
 }
-
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -57,6 +74,11 @@ pub struct TagCategory {
     pub title: String,
     pub panel_only: bool,
     pub order: i32,
+}
+
+pub enum Order {
+    Asc,
+    Desc,
 }
 
 impl Database {
@@ -153,9 +175,7 @@ impl Database {
         query_as_all!(self, Submission, "SELECT * FROM submissions")
     }
 
-    pub async fn get_submissions_with_tags(
-        &self,
-    ) -> DbResult<Vec<SubmissionWithTags>> {
+    pub async fn get_submissions_with_tags(&self) -> DbResult<Vec<SubmissionWithTags>> {
         struct Inner {
             id: i32,
             status: SubmissionStatus,
@@ -167,18 +187,20 @@ impl Database {
             tags: Option<Vec<String>>,
         }
 
-        let data =  query_as_all!(
+        let data = query_as_all!(
             self,
             Inner,
-"SELECT *, ARRAY(
+            "SELECT *, ARRAY(
     SELECT title
     FROM tags
     INNER JOIN submission_tag ON tags.id = tag_id
     WHERE submission_id = submissions.id
 ) AS tags
-FROM submissions")?;
+FROM submissions"
+        )?;
 
-        Ok(data.into_iter()
+        Ok(data
+            .into_iter()
             .map(|i| SubmissionWithTags {
                 base: Submission {
                     id: i.id,
@@ -259,10 +281,10 @@ FROM submissions")?;
             tags: Option<Vec<String>>,
         }
 
-        let data =  query_as_all!(
+        let data = query_as_all!(
             self,
             Inner,
-"SELECT *, ARRAY(
+            "SELECT *, ARRAY(
     SELECT title
     FROM tags
     INNER JOIN submission_tag ON tags.id = tag_id
@@ -272,7 +294,8 @@ FROM submissions WHERE status != $1",
             status
         )?;
 
-        Ok(data.into_iter()
+        Ok(data
+            .into_iter()
             .map(|i| SubmissionWithTags {
                 base: Submission {
                     id: i.id,
@@ -472,5 +495,111 @@ FROM submissions WHERE status != $1",
             "SELECT tags.title FROM tags JOIN tag_categories ON tag_categories.id = tags.category_id WHERE tag_categories.title = $1",
             category
         )
+    }
+
+    pub async fn query_submissions_with_tags(
+        &self,
+        limit: Option<u32>,
+        offset: u32,
+        status: &[SubmissionStatus],
+        date_order: Option<Order>,
+    ) -> DbResult<Vec<SubmissionWithTags>> {
+        struct Inner {
+            id: i32,
+            status: SubmissionStatus,
+            name: String,
+            link: String,
+            date: NaiveDate,
+            author: String,
+            additional_info: Option<String>,
+            tags: Option<Vec<String>>,
+        }
+
+        let limit = limit.map(|v| v as i64);
+
+        let data = match date_order {
+            Some(Order::Asc) => query_as_all!(
+                self,
+                Inner,
+                "SELECT *, ARRAY(
+                    SELECT title
+                    FROM tags
+                    INNER JOIN submission_tag ON tags.id = tag_id
+                    WHERE submission_id = submissions.id
+                ) AS tags
+                FROM submissions
+                WHERE status = ANY($1::submission_status[])
+                ORDER BY date, id
+                LIMIT $2 OFFSET $3
+                ",
+                status,
+                limit,
+                offset as i64
+            )?,
+            Some(Order::Desc) => query_as_all!(
+                self,
+                Inner,
+                "SELECT *, ARRAY(
+                    SELECT title
+                    FROM tags
+                    INNER JOIN submission_tag ON tags.id = tag_id
+                    WHERE submission_id = submissions.id
+                ) AS tags
+                FROM submissions
+                WHERE status = ANY($1::submission_status[])
+                ORDER BY date DESC, id DESC
+                LIMIT $2 OFFSET $3
+                ",
+                status,
+                limit,
+                offset as i64
+            )?,
+            None => query_as_all!(
+                self,
+                Inner,
+                "SELECT *, ARRAY(
+                    SELECT title
+                    FROM tags
+                    INNER JOIN submission_tag ON tags.id = tag_id
+                    WHERE submission_id = submissions.id
+                ) AS tags
+                FROM submissions
+                WHERE status = ANY($1::submission_status[])
+                LIMIT $2 OFFSET $3
+                ",
+                status,
+                limit,
+                offset as i64
+            )?,
+        };
+
+        Ok(data
+            .into_iter()
+            .map(|i| SubmissionWithTags {
+                base: Submission {
+                    id: i.id,
+                    status: i.status,
+                    name: i.name,
+                    link: i.link,
+                    date: i.date,
+                    author: i.author,
+                    additional_info: i.additional_info,
+                },
+                tags: i.tags.unwrap_or_default(),
+            })
+            .collect())
+    }
+
+    pub async fn query_submissions_count(&self, status: &[SubmissionStatus]) -> DbResult<u32> {
+        let count = query_scalar_one!(
+            self,
+            "SELECT COUNT(*)
+            FROM submissions
+            WHERE status = ANY($1::submission_status[])
+            ",
+            status
+        )?;
+
+        Ok(count.unwrap_or(0) as u32)
     }
 }

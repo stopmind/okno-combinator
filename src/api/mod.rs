@@ -99,6 +99,8 @@ fn scheme(ctx: Arc<ApiContext>) -> Router {
         .route("/community/content", get(gamejams::get_all_community_content))
         .route("/community/content/{id}", get(gamejams::get_community_content))
         .route("/community/content/{id}/cover", get(gamejams::get_community_content_cover))
+        
+        .nest("/v2/", v2::scheme())
 
         .with_state(ctx)
         .layer(CorsLayer::permissive());
