@@ -34,7 +34,7 @@ pub async fn auth(
     next: Next,
 ) -> ApiResult {
     let cookie = cookies.get(TOKEN_COOKIE).ok_or("no auth cookie set")?;
-    let user = oknoid::auth_user(&ctx.config, &ctx.client, cookie.value()).await?;
+    let user = ctx.oknoid.auth_user(cookie.value()).await?;
 
     if user.roles.contains(&Role::SubmitModerator) {
         Ok(next.run(req).await)
@@ -75,7 +75,7 @@ struct LoginResponse {
 }
 
 async fn login(State(ctx): State<ApiCtx>, Json(token): Json<String>) -> ApiResult {
-    let user = oknoid::auth_user(&ctx.config, &ctx.client, &token).await?;
+    let user = ctx.oknoid.auth_user(&token).await?;
 
     let cookie = Cookie::build((TOKEN_COOKIE, token.clone()))
         .http_only(true)
@@ -104,10 +104,28 @@ async fn get_submissions(State(ctx): State<ApiCtx>) -> ApiResult {
     Ok(Json(model).into_response())
 }
 
-async fn reject_submission(State(ctx): State<ApiCtx>, Path(id): Path<i32>) -> ApiResult {
+#[derive(Deserialize)]
+struct RejectRequest {
+    reason: String,
+}
+
+async fn reject_submission(
+    State(ctx): State<ApiCtx>,
+    Path(id): Path<i32>,
+    Json(payload): Json<RejectRequest>,
+) -> ApiResult {
     ctx.db
         .set_submission_status(id, SubmissionStatus::Rejected)
         .await?;
+    let sub = ctx.db.get_submission(id).await?;
+
+    if let Some(owner) = sub.user_id {
+        let title = format!("Сабмит {} отклонен.", sub.name);
+        ctx.oknoid
+            .send_notification(owner, &title, &payload.reason)
+            .await?;
+    }
+
     Ok(StatusCode::OK.into_response())
 }
 
@@ -120,6 +138,14 @@ async fn pend_submission(State(ctx): State<ApiCtx>, Path(id): Path<i32>) -> ApiR
     ctx.db
         .set_submission_status(id, SubmissionStatus::Verified)
         .await?;
+
+    let sub = ctx.db.get_submission(id).await?;
+    if let Some(owner) = sub.user_id {
+        let title = format!("Сабмит {} был одобрен!", sub.name);
+        let body = "Поздравляем, ваш сабмит был одобрен!";
+        ctx.oknoid.send_notification(owner, &title, body).await?;
+    }
+
     Ok(StatusCode::OK.into_response())
 }
 

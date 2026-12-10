@@ -25,6 +25,7 @@ pub struct Config {
     pub listen_addr: String,
     pub unix_path: PathBuf,
     pub oknoid_base: Url,
+    pub internal_api_token: String,
 }
 
 impl Config {

@@ -1,7 +1,7 @@
 use crate::{
     config::Config,
     db::{Database, DbError},
-    oknoid::AuthError,
+    oknoid::{AuthError, Oknoid},
 };
 use axum::{
     Router,
@@ -29,6 +29,7 @@ struct ApiContext {
     db: Arc<Database>,
     client: Client,
     config: Config,
+    oknoid: Oknoid,
 }
 
 type ApiCtx = Arc<ApiContext>;
@@ -99,6 +100,7 @@ fn scheme(ctx: Arc<ApiContext>) -> Router {
         .route("/community/content", get(gamejams::get_all_community_content))
         .route("/community/content/{id}", get(gamejams::get_community_content))
         .route("/community/content/{id}/cover", get(gamejams::get_community_content_cover))
+        .route("/profile/{token}/notifications", get(profile::get_user_notifications))
         
         .nest("/v2/", v2::scheme())
 
@@ -121,9 +123,10 @@ fn open_unix_socket(path: &Path) -> io::Result<UnixListener> {
 
 pub async fn serve(db: Arc<Database>, config: Config) {
     let ctx = Arc::new(ApiContext {
+        client: Client::builder().http1_only().build().unwrap(),
+        oknoid: Oknoid::new(&config).unwrap(),
         db,
         config,
-        client: reqwest::Client::builder().http1_only().build().unwrap(),
     });
     let router = scheme(ctx.clone());
 

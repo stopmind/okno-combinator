@@ -1,5 +1,5 @@
 use super::{Database, DbResult, convert_result};
-use crate::{query_as_all, query_as_one, query_scalar_all, query_scalar_one};
+use crate::{oknoid::UserId, query_as_all, query_as_one, query_scalar_all, query_scalar_one};
 use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};
 use sqlx::Type;
@@ -35,6 +35,7 @@ impl FromStr for SubmissionStatus {
 #[serde(rename_all = "camelCase")]
 pub struct Submission {
     pub id: i32,
+    pub user_id: Option<UserId>,
     pub status: SubmissionStatus,
     pub name: String,
     pub link: String,
@@ -89,6 +90,7 @@ impl Database {
         link: &str,
         author: &str,
         additional_info: Option<&str>,
+        user_id: Option<UserId>,
     ) -> DbResult<(i32, NaiveDate)> {
         struct Return {
             id: i32,
@@ -96,8 +98,8 @@ impl Database {
         }
         query_as_one!(
             self, Return,
-            "INSERT INTO submissions (status, name, link, author, additional_info) VALUES ($1, $2, $3, $4, $5) RETURNING id, date",
-            status, name, link, author, additional_info
+            "INSERT INTO submissions (status, name, link, author, additional_info, user_id) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id, date",
+            status, name, link, author, additional_info, user_id
         ).map(|r| (r.id, r.date))
     }
 
@@ -178,6 +180,7 @@ impl Database {
     pub async fn get_submissions_with_tags(&self) -> DbResult<Vec<SubmissionWithTags>> {
         struct Inner {
             id: i32,
+            user_id: Option<UserId>,
             status: SubmissionStatus,
             name: String,
             link: String,
@@ -204,6 +207,7 @@ FROM submissions"
             .map(|i| SubmissionWithTags {
                 base: Submission {
                     id: i.id,
+                    user_id: i.user_id,
                     status: i.status,
                     name: i.name,
                     link: i.link,
@@ -272,6 +276,7 @@ FROM submissions"
     ) -> DbResult<Vec<SubmissionWithTags>> {
         struct Inner {
             id: i32,
+            user_id: Option<UserId>,
             status: SubmissionStatus,
             name: String,
             link: String,
@@ -299,6 +304,7 @@ FROM submissions WHERE status != $1",
             .map(|i| SubmissionWithTags {
                 base: Submission {
                     id: i.id,
+                    user_id: i.user_id,
                     status: i.status,
                     name: i.name,
                     link: i.link,
@@ -341,7 +347,7 @@ FROM submissions WHERE status != $1",
         query_as_all!(
             self,
             Submission,
-            "SELECT id, status, name, link, date, author, additional_info FROM submissions INNER JOIN submission_tag ON submission_id = submissions.id WHERE tag_id = $1",
+            "SELECT id, user_id, status, name, link, date, author, additional_info FROM submissions INNER JOIN submission_tag ON submission_id = submissions.id WHERE tag_id = $1",
             tag_id
         )
     }
@@ -506,6 +512,7 @@ FROM submissions WHERE status != $1",
     ) -> DbResult<Vec<SubmissionWithTags>> {
         struct Inner {
             id: i32,
+            user_id: Option<UserId>,
             status: SubmissionStatus,
             name: String,
             link: String,
@@ -578,6 +585,7 @@ FROM submissions WHERE status != $1",
             .map(|i| SubmissionWithTags {
                 base: Submission {
                     id: i.id,
+                    user_id: i.user_id,
                     status: i.status,
                     name: i.name,
                     link: i.link,

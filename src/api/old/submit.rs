@@ -29,6 +29,7 @@ pub struct SubmitRequest {
     additional_info: Option<String>,
     author: String,
     tags: Vec<String>,
+    token: Option<String>,
 }
 
 pub fn format_cover_image(id: i32) -> String {
@@ -54,6 +55,13 @@ pub async fn get_submissions(State(ctx): State<ApiCtx>) -> ApiResult {
 }
 
 pub async fn submit(State(ctx): State<ApiCtx>, Json(submit_req): Json<SubmitRequest>) -> ApiResult {
+    let user = if let Some(token) = submit_req.token.as_deref() {
+        Some(ctx.oknoid.auth_user(token).await?)
+    } else {
+        None
+    };
+    let user_id = user.map(|u| u.id);
+
     let tags_id: Vec<_> = match stream::iter(&submit_req.tags)
         .then(|title| ctx.db.get_tag_id_by_title(title))
         .try_collect()
@@ -72,6 +80,7 @@ pub async fn submit(State(ctx): State<ApiCtx>, Json(submit_req): Json<SubmitRequ
             &submit_req.link,
             &submit_req.author,
             submit_req.additional_info.as_deref(),
+            user_id,
         )
         .await?;
 
@@ -81,6 +90,7 @@ pub async fn submit(State(ctx): State<ApiCtx>, Json(submit_req): Json<SubmitRequ
         base: SubmissionWithTags {
             base: Submission {
                 id,
+                user_id: None,
                 status: SubmissionStatus::Unverified,
                 name: submit_req.name,
                 link: submit_req.link,

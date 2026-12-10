@@ -9,9 +9,10 @@ use axum::{Json, extract::State};
 use serde::Deserialize;
 use serde_qs::axum::QsQuery;
 
-#[derive(Deserialize, Copy, Clone)]
+#[derive(Deserialize, Copy, Clone, Default)]
 #[serde(rename_all = "camelCase")]
 enum SubmissionsQuerySort {
+    #[default]
     None,
     DateAsc,
     DateDesc,
@@ -29,27 +30,35 @@ impl From<SubmissionsQuerySort> for Option<Order> {
 }
 
 #[derive(Deserialize)]
-#[serde(default)]
 pub struct SubmissionsQuery {
     #[serde(with = "serde_qs::helpers::comma_separated")]
+    #[serde(default = "query_default_status")]
     status: Vec<SubmissionStatus>,
+    #[serde(default)]
     page: u32,
+    #[serde(default)]
     size: u32,
     #[serde(with = "serde_qs::helpers::comma_separated")]
+    #[serde(default)]
     tags: Vec<String>,
+    #[serde(default)]
     sort: SubmissionsQuerySort,
 }
 
-impl Default for SubmissionsQuery {
-    fn default() -> Self {
-        SubmissionsQuery {
-            status: vec![SubmissionStatus::Verified],
-            page: 0,
-            size: 0,
-            tags: vec![],
-            sort: SubmissionsQuerySort::None,
-        }
-    }
+#[derive(Deserialize)]
+pub struct SubmissionsCountQuery {
+    #[serde(with = "serde_qs::helpers::comma_separated")]
+    #[serde(default = "query_default_status")]
+    status: Vec<SubmissionStatus>,
+    #[serde(default)]
+    size: u32,
+    #[serde(with = "serde_qs::helpers::comma_separated")]
+    #[serde(default)]
+    tags: Vec<String>,
+}
+
+fn query_default_status() -> Vec<SubmissionStatus> {
+    vec![SubmissionStatus::Verified]
 }
 
 pub async fn query_submissions(
@@ -72,7 +81,7 @@ pub async fn query_submissions(
 
 pub async fn get_submissions_count(
     State(ctx): State<ApiCtx>,
-    query: QsQuery<SubmissionsQuery>,
+    query: QsQuery<SubmissionsCountQuery>,
 ) -> ApiResult<Json<SubmissionsCountResponse>> {
     let total = ctx
         .db
