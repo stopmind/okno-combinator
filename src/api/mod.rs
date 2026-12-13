@@ -60,7 +60,10 @@ impl IntoResponse for ApiError {
 
         match self {
             Auth(AuthError::Unauthorized) => StatusCode::UNAUTHORIZED.into_response(),
-            _ => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+            _ => {
+                error!("{:?}", self);
+                StatusCode::INTERNAL_SERVER_ERROR.into_response()
+            }
         }
     }
 }

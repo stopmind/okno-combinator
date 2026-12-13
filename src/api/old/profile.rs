@@ -1,6 +1,5 @@
 use crate::api::{ApiCtx, ApiResult, old::utils};
 use axum::extract::{Path, Request, State};
-use serde::{Deserialize, Serialize};
 
 pub async fn get_user_notifications(
     State(ctx): State<ApiCtx>,

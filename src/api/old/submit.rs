@@ -84,7 +84,7 @@ pub async fn submit(State(ctx): State<ApiCtx>, Json(submit_req): Json<SubmitRequ
         )
         .await?;
 
-    ctx.db.add_submission_tags(id, &tags_id).await?;
+    ctx.db.add_submission_tags(id, tags_id).await?;
 
     let response = SubmissionResponse {
         base: SubmissionWithTags {
@@ -148,7 +148,7 @@ pub async fn get_submission_cover(State(ctx): State<ApiCtx>, Path(sub_id): Path<
 }
 
 pub async fn get_tags(State(ctx): State<ApiCtx>) -> ApiResult {
-    let tags = ctx.db.get_tags().await?;
+    let tags = ctx.db.get_all_tags().await?;
     Ok(Json(tags).into_response())
 }
 

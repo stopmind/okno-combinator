@@ -1,0 +1,118 @@
+// @generated automatically by Diesel CLI.
+
+pub mod sql_types {
+    #[derive(Clone, diesel::query_builder::QueryId, diesel::sql_types::SqlType)]
+    #[diesel(postgres_type(name = "submission_status"))]
+    #[diesel(enum_type)]
+    pub struct SubmissionStatus;
+}
+
+pub mod rust_types {
+    #[derive(Clone, Copy, Debug, Eq, PartialEq, diesel::types::Enum)]
+    #[diesel(sql_type = super::sql_types::SubmissionStatus)]
+    pub enum SubmissionStatus {
+        #[diesel(rename = "unverified")]
+        Unverified,
+        #[diesel(rename = "verified")]
+        Verified,
+        #[diesel(rename = "rejected")]
+        Rejected,
+    }
+}
+
+diesel::table! {
+    community_content (id) {
+        id -> Int4,
+        name -> Text,
+        link -> Text,
+        author -> Text,
+        label -> Text,
+        description -> Text,
+    }
+}
+
+diesel::table! {
+    gamejam_content (gamejam_id, content_id) {
+        gamejam_id -> Int4,
+        content_id -> Int4,
+    }
+}
+
+diesel::table! {
+    gamejams (id) {
+        id -> Int4,
+        name -> Text,
+        title -> Text,
+        start_date -> Date,
+        end_date -> Date,
+        link -> Text,
+    }
+}
+
+diesel::table! {
+    reviews (id) {
+        id -> Int4,
+        submission_id -> Int4,
+        author -> Text,
+        link -> Text,
+        rating -> Int4,
+    }
+}
+
+diesel::table! {
+    submission_tag (submission_id, tag_id) {
+        submission_id -> Int4,
+        tag_id -> Int4,
+    }
+}
+
+diesel::table! {
+    use diesel::sql_types::*;
+    use super::sql_types::SubmissionStatus;
+
+    submissions (id) {
+        id -> Int4,
+        status -> SubmissionStatus,
+        name -> Text,
+        link -> Text,
+        date -> Date,
+        author -> Text,
+        additional_info -> Nullable<Text>,
+        user_id -> Nullable<Int8>,
+    }
+}
+
+diesel::table! {
+    tag_categories (id) {
+        id -> Int4,
+        title -> Text,
+        panel_only -> Bool,
+        order -> Int4,
+    }
+}
+
+diesel::table! {
+    tags (id) {
+        id -> Int4,
+        category_id -> Int4,
+        title -> Text,
+    }
+}
+
+diesel::joinable!(gamejam_content -> community_content (content_id));
+diesel::joinable!(gamejam_content -> gamejams (gamejam_id));
+diesel::joinable!(reviews -> submissions (submission_id));
+diesel::joinable!(submission_tag -> submissions (submission_id));
+diesel::joinable!(submission_tag -> tags (tag_id));
+diesel::joinable!(tags -> tag_categories (category_id));
+
+diesel::allow_tables_to_appear_in_same_query!(
+    community_content,
+    gamejam_content,
+    gamejams,
+    reviews,
+    submission_tag,
+    submissions,
+    tag_categories,
+    tags,
+);

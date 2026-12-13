@@ -1,9 +1,13 @@
-use super::{Database, DbResult, convert_result};
-use crate::{query_as_all, query_as_one, query_scalar_one};
+use super::{Database, DbResult, schema::*};
 use chrono::NaiveDate;
+use diesel::{
+    ExpressionMethods, HasQuery, Insertable, IntoSql, QueryDsl, dsl::delete, sql_types::Int4,
+};
+use diesel_async::RunQueryDsl;
 use serde::Serialize;
 
-#[derive(Debug)]
+#[derive(HasQuery)]
+#[diesel(table_name = gamejams)]
 pub struct Gamejam {
     pub id: i32,
     pub name: String,
@@ -13,8 +17,20 @@ pub struct Gamejam {
     pub title: String,
 }
 
+#[derive(Insertable)]
+#[diesel(table_name = gamejams)]
+struct NewGamejam<'s> {
+    name: &'s str,
+    start_date: NaiveDate,
+    end_date: NaiveDate,
+    link: &'s str,
+    title: &'s str,
+}
+
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
+#[derive(HasQuery)]
+#[diesel(table_name = community_content)]
 pub struct CommunityContent {
     pub id: i32,
     pub name: String,
@@ -24,43 +40,59 @@ pub struct CommunityContent {
     pub description: String,
 }
 
+#[derive(Insertable)]
+#[diesel(table_name = community_content)]
+pub struct NewCommunityContent<'s> {
+    pub name: &'s str,
+    pub link: &'s str,
+    pub author: &'s str,
+    pub label: &'s str,
+    pub description: &'s str,
+}
+
 impl Database {
     pub async fn get_gamejams(&self) -> DbResult<Vec<Gamejam>> {
-        query_as_all!(self, Gamejam, "SELECT * FROM gamejams",)
+        let mut conn = self.pool.get().await?;
+        Gamejam::query().load(&mut conn).await.map_err(Into::into)
     }
 
     pub async fn get_all_gamejam_content(
         &self,
         gamejam_id: i32,
     ) -> DbResult<Vec<CommunityContent>> {
-        query_as_all!(
-            self,
-            CommunityContent,
-            "SELECT community_content.id, name, link, author, label, description FROM community_content INNER JOIN gamejam_content ON community_content.id = content_id WHERE gamejam_id = $1",
-            gamejam_id
-        )
+        let mut conn = self.pool.get().await?;
+        CommunityContent::query()
+            .inner_join(gamejam_content::table)
+            .filter(gamejam_content::gamejam_id.eq(gamejam_id))
+            .load(&mut conn)
+            .await
+            .map_err(Into::into)
     }
 
     pub async fn get_all_community_content(&self) -> DbResult<Vec<CommunityContent>> {
-        query_as_all!(self, CommunityContent, "SELECT * FROM community_content")
+        let mut conn = self.pool.get().await?;
+        CommunityContent::query()
+            .load(&mut conn)
+            .await
+            .map_err(Into::into)
     }
 
     pub async fn get_gamejam_by_name(&self, name: &str) -> DbResult<Gamejam> {
-        query_as_one!(
-            self,
-            Gamejam,
-            "SELECT * FROM gamejams WHERE name = $1",
-            name
-        )
+        let mut conn = self.pool.get().await?;
+        Gamejam::query()
+            .filter(gamejams::name.eq(name))
+            .first(&mut conn)
+            .await
+            .map_err(Into::into)
     }
 
     pub async fn get_community_content_by_name(&self, name: &str) -> DbResult<CommunityContent> {
-        query_as_one!(
-            self,
-            CommunityContent,
-            "SELECT * FROM community_content WHERE name = $1",
-            name,
-        )
+        let mut conn = self.pool.get().await?;
+        CommunityContent::query()
+            .filter(community_content::name.eq(name))
+            .first(&mut conn)
+            .await
+            .map_err(Into::into)
     }
 
     pub async fn create_gamejam(
@@ -71,48 +103,62 @@ impl Database {
         start_date: NaiveDate,
         end_date: NaiveDate,
     ) -> DbResult<i32> {
-        query_scalar_one!(
-            self,
-            "INSERT INTO gamejams (name, title, link, start_date, end_date) values($1, $2, $3, $4, $5) RETURNING id",
+        let mut conn = self.pool.get().await?;
+        let record = NewGamejam {
             name,
-            title,
-            link,
             start_date,
-            end_date
-        )
+            end_date,
+            link,
+            title,
+        };
+
+        record
+            .insert_into(gamejams::table)
+            .returning(gamejams::id)
+            .get_result(&mut conn)
+            .await
+            .map_err(Into::into)
     }
 
     pub async fn get_gamejam_id_from_name(&self, name: &str) -> DbResult<i32> {
-        query_scalar_one!(self, "SELECT id FROM gamejams WHERE name = $1", name,)
+        let mut conn = self.pool.get().await?;
+        gamejams::table
+            .select(gamejams::id)
+            .filter(gamejams::name.eq(name))
+            .first(&mut conn)
+            .await
+            .map_err(Into::into)
     }
 
-    pub async fn set_gamejam_content(&self, id: i32, content: &[String]) -> DbResult<()> {
-        sqlx::query!("DELETE FROM gamejam_content WHERE gamejam_id = $1;", id)
-            .execute(&self.pool)
+    pub async fn set_gamejam_content<'a, I, S>(&self, id: i32, content: I) -> DbResult<()>
+    where
+        I: IntoIterator<Item = &'a S>,
+        S: AsRef<str> + 'a,
+    {
+        use super::schema::gamejam_content::dsl::*;
+        let mut conn = self.pool.get().await?;
+        delete(gamejam_content)
+            .filter(gamejam_id.eq(id))
+            .execute(&mut conn)
             .await?;
 
-        convert_result(
-            sqlx::query!(
-                "
-                INSERT INTO gamejam_content (gamejam_id, content_id)
-                SELECT $1, id FROM community_content
-                WHERE name IN (SELECT * FROM UNNEST($2::TEXT[]))",
-                id,
-                content
-            )
-            .execute(&self.pool)
-            .await
-            .map(|_| ()),
-        )
+        community_content::table
+            .select((id.into_sql::<Int4>(), community_content::id))
+            .filter(community_content::name.eq_any(content.into_iter().map(AsRef::as_ref)))
+            .insert_into(gamejam_content)
+            .into_columns((gamejam_id, content_id))
+            .execute(&mut conn)
+            .await?;
+        Ok(())
     }
 
     pub async fn remove_community_content(&self, name: &str) -> DbResult<()> {
-        convert_result(
-            sqlx::query!("DELETE FROM community_content WHERE name = $1;", name)
-                .execute(&self.pool)
-                .await
-                .map(|_| ()),
-        )
+        let mut conn = self.pool.get().await?;
+        delete(community_content::table)
+            .filter(community_content::name.eq(name))
+            .execute(&mut conn)
+            .await?;
+        Ok(())
     }
 
     pub async fn add_community_content(
@@ -123,14 +169,19 @@ impl Database {
         label: &str,
         description: &str,
     ) -> DbResult<()> {
-        convert_result(
-            sqlx::query!(
-                "INSERT INTO community_content (name, link, author, label, description) VALUES ($1, $2, $3, $4, $5)",
-                name, link, author, label, description
-            )
-                .execute(&self.pool)
-                .await
-                .map(|_| ())
-        )
+        let mut conn = self.pool.get().await?;
+        let record = NewCommunityContent {
+            name,
+            link,
+            author,
+            label,
+            description,
+        };
+
+        record
+            .insert_into(community_content::table)
+            .execute(&mut conn)
+            .await?;
+        Ok(())
     }
 }

@@ -9,6 +9,7 @@ log = "0.4.35"
 toml = "1.2.1"
 futures = "0.3.34"
 scraper = "0.29.0"
+mobc = "0.9.0"
 
 [dependencies.chrono]
 version = "0.4.45"
@@ -21,16 +22,21 @@ features = ["derive"]
 [dependencies.stop-log]
 git = "https://github.com/stopmind/stop-log"
 
-[dependencies.sqlx]
-version = "0.9.1"
-features = [
-    "postgres",
-    "migrate",
-    "macros",
-    "runtime-tokio",
-    "chrono",
-    "sqlx-toml"
-]
+[dependencies.diesel]
+version = "2.4.1"
+features = ["chrono", "postgres"]
+
+[dependencies.diesel-async]
+version = "0.10.1"
+features = ["postgres", "pool", "mobc", "tokio", "migrations"]
+
+[dependencies.diesel_migrations]
+version = "2.4.0"
+features = ["postgres"]
+
+[dependencies.diesel-enums]
+version = "0.2.2"
+features = ["default-pg-runner"]
 
 [dependencies.tower-http]
 version = "0.7.1"

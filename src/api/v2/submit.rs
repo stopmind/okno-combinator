@@ -40,6 +40,7 @@ pub struct SubmissionsQuery {
     size: u32,
     #[serde(with = "serde_qs::helpers::comma_separated")]
     #[serde(default)]
+    #[expect(dead_code)]
     tags: Vec<String>,
     #[serde(default)]
     sort: SubmissionsQuerySort,
@@ -54,6 +55,7 @@ pub struct SubmissionsCountQuery {
     size: u32,
     #[serde(with = "serde_qs::helpers::comma_separated")]
     #[serde(default)]
+    #[expect(dead_code)]
     tags: Vec<String>,
 }
 

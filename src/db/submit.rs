@@ -1,14 +1,23 @@
-use super::{Database, DbResult, convert_result};
-use crate::{oknoid::UserId, query_as_all, query_as_one, query_scalar_all, query_scalar_one};
+use super::{Database, DbResult, schema::*};
+use crate::oknoid::UserId;
 use chrono::NaiveDate;
+use diesel::{
+    AsChangeset, ExpressionMethods, HasQuery, Insertable, NullableExpressionMethods, QueryDsl,
+    SelectableHelper, delete,
+    dsl::{array, exists},
+    expression::array_comparison::AsInExpression,
+    insert_into, select, update,
+};
+use diesel_async::{RunQueryDsl, futures_util::TryStreamExt};
+use diesel_enums::pg_enum;
 use serde::{Deserialize, Serialize};
-use sqlx::Type;
 use std::str::FromStr;
 use thiserror::Error;
 
-#[derive(Copy, Clone, Eq, PartialEq, Debug, Type, Serialize, Deserialize)]
+#[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-#[sqlx(rename_all = "camelCase", type_name = "submission_status")]
+#[pg_enum]
+#[db(sql_type=sql_types::SubmissionStatus)]
 pub enum SubmissionStatus {
     Unverified,
     Verified,
@@ -33,6 +42,8 @@ impl FromStr for SubmissionStatus {
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
+#[derive(HasQuery)]
+#[diesel(table_name = submissions)]
 pub struct Submission {
     pub id: i32,
     pub user_id: Option<UserId>,
@@ -54,6 +65,8 @@ pub struct SubmissionWithTags {
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
+#[derive(HasQuery)]
+#[diesel(table_name = reviews)]
 pub struct Review {
     pub id: i32,
     pub submission_id: i32,
@@ -70,11 +83,58 @@ pub struct Tag {
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
+#[derive(HasQuery)]
+#[diesel(table_name = tag_categories)]
 pub struct TagCategory {
     #[serde(rename = "category")]
     pub title: String,
     pub panel_only: bool,
     pub order: i32,
+}
+
+#[derive(Insertable)]
+#[diesel(table_name = submissions)]
+struct NewSubmission<'a> {
+    status: SubmissionStatus,
+    name: &'a str,
+    link: &'a str,
+    author: &'a str,
+    additional_info: Option<&'a str>,
+    user_id: Option<UserId>,
+}
+
+#[derive(Insertable)]
+#[diesel(table_name = submission_tag)]
+struct NewSubmissionTagPair {
+    submission_id: i32,
+    tag_id: i32,
+}
+
+#[derive(AsChangeset)]
+#[diesel(table_name = submissions)]
+struct UpdateSubmission<'a> {
+    name: &'a str,
+    link: &'a str,
+    author: &'a str,
+    additional_info: Option<&'a str>,
+    date: NaiveDate,
+}
+
+#[derive(Insertable)]
+#[diesel(table_name = reviews)]
+struct NewReview<'a> {
+    submission_id: i32,
+    author: &'a str,
+    link: &'a str,
+    rating: i32,
+}
+
+#[derive(Insertable, AsChangeset)]
+#[diesel(table_name = tag_categories)]
+struct NewTagCategory<'a> {
+    title: &'a str,
+    panel_only: bool,
+    order: i32,
 }
 
 pub enum Order {
@@ -92,50 +152,62 @@ impl Database {
         additional_info: Option<&str>,
         user_id: Option<UserId>,
     ) -> DbResult<(i32, NaiveDate)> {
-        struct Return {
-            id: i32,
-            date: NaiveDate,
-        }
-        query_as_one!(
-            self, Return,
-            "INSERT INTO submissions (status, name, link, author, additional_info, user_id) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id, date",
-            status, name, link, author, additional_info, user_id
-        ).map(|r| (r.id, r.date))
-    }
+        let mut conn = self.pool.get().await?;
+        let record = NewSubmission {
+            status,
+            name,
+            link,
+            author,
+            additional_info,
+            user_id,
+        };
 
-    pub async fn delete_submission(&self, sub_id: i32) -> DbResult<()> {
-        convert_result(
-            sqlx::query!("DELETE FROM submissions WHERE id = $1", sub_id)
-                .execute(&self.pool)
-                .await
-                .map(|_| ()),
-        )
-    }
-
-    pub async fn set_submission_status(
-        &self,
-        sub_id: i32,
-        status: SubmissionStatus,
-    ) -> DbResult<()> {
-        convert_result(
-            sqlx::query!(
-                "UPDATE submissions SET status = $1 WHERE id = $2",
-                status,
-                sub_id
-            )
-            .execute(&self.pool)
+        record
+            .insert_into(submissions::table)
+            .returning((submissions::id, submissions::date))
+            .get_result::<(i32, NaiveDate)>(&mut conn)
             .await
-            .map(|_| ()),
-        )
+            .map_err(Into::into)
     }
 
-    pub async fn add_submission_tags(&self, sub_id: i32, tags: &[i32]) -> DbResult<()> {
-        convert_result(
-            sqlx::query!("INSERT INTO submission_tag (submission_id, tag_id) SELECT $1, x FROM UNNEST($2::INT[]) x", sub_id, tags)
-                .execute(&self.pool)
-                .await
-                .map(|_| ())
-        )
+    pub async fn delete_submission(&self, id: i32) -> DbResult<()> {
+        let mut conn = self.pool.get().await?;
+        delete(submissions::table)
+            .filter(submissions::id.eq(id))
+            .execute(&mut conn)
+            .await?;
+        Ok(())
+    }
+
+    pub async fn set_submission_status(&self, id: i32, status: SubmissionStatus) -> DbResult<()> {
+        let mut conn = self.pool.get().await?;
+        update(submissions::table)
+            .filter(submissions::id.eq(id))
+            .set(submissions::status.eq(status))
+            .execute(&mut conn)
+            .await?;
+        Ok(())
+    }
+
+    pub async fn add_submission_tags(
+        &self,
+        id: i32,
+        tags: impl IntoIterator<Item = i32>,
+    ) -> DbResult<()> {
+        let mut conn = self.pool.get().await?;
+        let records: Vec<_> = tags
+            .into_iter()
+            .map(|tag_id| NewSubmissionTagPair {
+                submission_id: id,
+                tag_id,
+            })
+            .collect();
+
+        records
+            .insert_into(submission_tag::table)
+            .execute(&mut conn)
+            .await?;
+        Ok(())
     }
 
     pub async fn edit_submission(
@@ -147,234 +219,217 @@ impl Database {
         additional_info: Option<&str>,
         date: NaiveDate,
     ) -> DbResult<()> {
-        convert_result(
-            sqlx::query!("UPDATE submissions SET name = $2, link = $3, author = $4, additional_info = $5, date = $6 WHERE id = $1",
-                sub_id, name, link, author, additional_info, date
-            )
-                .execute(&self.pool)
-                .await
-                .map(|_| ())
-        )
+        let mut conn = self.pool.get().await?;
+        let record = UpdateSubmission {
+            name,
+            link,
+            author,
+            additional_info,
+            date,
+        };
+
+        update(submissions::table)
+            .filter(submissions::id.eq(sub_id))
+            .set(record)
+            .execute(&mut conn)
+            .await?;
+        Ok(())
     }
 
     pub async fn remove_all_submission_tags(&self, sub_id: i32) -> DbResult<()> {
-        convert_result(
-            sqlx::query!(
-                "DELETE FROM submission_tag WHERE submission_id = $1",
-                sub_id
-            )
-            .execute(&self.pool)
-            .await
-            .map(|_| ()),
-        )
+        let mut conn = self.pool.get().await?;
+        delete(submission_tag::table)
+            .filter(submission_tag::submission_id.eq(sub_id))
+            .execute(&mut conn)
+            .await?;
+        Ok(())
     }
 
     pub async fn get_tag_id_by_title(&self, title: &str) -> DbResult<i32> {
-        query_scalar_one!(self, "SELECT id FROM tags WHERE title = $1", title)
+        let mut conn = self.pool.get().await?;
+        tags::table
+            .select(tags::id)
+            .filter(tags::title.eq(title))
+            .first(&mut conn)
+            .await
+            .map_err(Into::into)
     }
 
     pub async fn get_all_submissions(&self) -> DbResult<Vec<Submission>> {
-        query_as_all!(self, Submission, "SELECT * FROM submissions")
+        let mut conn = self.pool.get().await?;
+        Submission::query()
+            .load(&mut conn)
+            .await
+            .map_err(Into::into)
     }
 
     pub async fn get_submissions_with_tags(&self) -> DbResult<Vec<SubmissionWithTags>> {
-        struct Inner {
-            id: i32,
-            user_id: Option<UserId>,
-            status: SubmissionStatus,
-            name: String,
-            link: String,
-            date: NaiveDate,
-            author: String,
-            additional_info: Option<String>,
-            tags: Option<Vec<String>>,
-        }
-
-        let data = query_as_all!(
-            self,
-            Inner,
-            "SELECT *, ARRAY(
-    SELECT title
-    FROM tags
-    INNER JOIN submission_tag ON tags.id = tag_id
-    WHERE submission_id = submissions.id
-) AS tags
-FROM submissions"
-        )?;
-
-        Ok(data
-            .into_iter()
-            .map(|i| SubmissionWithTags {
-                base: Submission {
-                    id: i.id,
-                    user_id: i.user_id,
-                    status: i.status,
-                    name: i.name,
-                    link: i.link,
-                    date: i.date,
-                    author: i.author,
-                    additional_info: i.additional_info,
-                },
-                tags: i.tags.unwrap_or_default(),
-            })
-            .collect())
+        let mut conn = self.pool.get().await?;
+        submissions::table
+            .select((
+                Submission::as_select(),
+                array(
+                    tags::table
+                        .select(tags::title)
+                        .inner_join(submission_tag::table)
+                        .filter(submission_tag::submission_id.eq(submissions::id)),
+                ),
+            ))
+            .load_stream(&mut conn)
+            .await?
+            .map_ok(|(base, tags)| SubmissionWithTags { base, tags })
+            .try_collect()
+            .await
+            .map_err(Into::into)
     }
 
     pub async fn get_submission(&self, sub_id: i32) -> DbResult<Submission> {
-        query_as_one!(
-            self,
-            Submission,
-            "SELECT * FROM submissions WHERE id = $1",
-            sub_id
-        )
+        let mut conn = self.pool.get().await?;
+        Submission::query()
+            .filter(submissions::id.eq(sub_id))
+            .first(&mut conn)
+            .await
+            .map_err(Into::into)
     }
 
     pub async fn get_submission_tags_titles(&self, sub_id: i32) -> DbResult<Vec<String>> {
-        query_scalar_all!(
-            self,
-            "SELECT title FROM tags INNER JOIN submission_tag ON tags.id = tag_id WHERE submission_id = $1",
-            sub_id
-        )
+        let mut conn = self.pool.get().await?;
+        tags::table
+            .select(tags::title)
+            .inner_join(submission_tag::table)
+            .filter(submission_tag::submission_id.eq(sub_id))
+            .load(&mut conn)
+            .await
+            .map_err(Into::into)
     }
 
     pub async fn count_submissions_with_status(&self, status: SubmissionStatus) -> DbResult<u32> {
-        query_scalar_one!(
-            self,
-            "SELECT COUNT(*) FROM submissions WHERE status = $1",
-            status
-        )
-        .map(|count| count.unwrap_or(0) as u32)
+        let mut conn = self.pool.get().await?;
+        submissions::table
+            .count()
+            .filter(submissions::status.eq(status))
+            .first(&mut conn)
+            .await
+            .map_err(Into::into)
+            .map(|count: i64| count as u32)
     }
 
     pub async fn count_submissions_without_status(
         &self,
         status: SubmissionStatus,
     ) -> DbResult<u32> {
-        query_scalar_one!(
-            self,
-            "SELECT COUNT(*) FROM submissions WHERE status != $1",
-            status
-        )
-        .map(|count| count.unwrap_or(0) as u32)
+        let mut conn = self.pool.get().await?;
+        submissions::table
+            .count()
+            .filter(submissions::status.ne(status))
+            .first(&mut conn)
+            .await
+            .map_err(Into::into)
+            .map(|count: i64| count as u32)
     }
 
     pub async fn get_submissions_with_status(
         &self,
         status: SubmissionStatus,
     ) -> DbResult<Vec<Submission>> {
-        query_as_all!(
-            self,
-            Submission,
-            "SELECT * FROM submissions WHERE status = $1",
-            status
-        )
+        let mut conn = self.pool.get().await?;
+        Submission::query()
+            .filter(submissions::status.eq(status))
+            .load(&mut conn)
+            .await
+            .map_err(Into::into)
     }
 
     pub async fn get_submissions_with_tags_without_status(
         &self,
         status: SubmissionStatus,
     ) -> DbResult<Vec<SubmissionWithTags>> {
-        struct Inner {
-            id: i32,
-            user_id: Option<UserId>,
-            status: SubmissionStatus,
-            name: String,
-            link: String,
-            date: NaiveDate,
-            author: String,
-            additional_info: Option<String>,
-            tags: Option<Vec<String>>,
-        }
-
-        let data = query_as_all!(
-            self,
-            Inner,
-            "SELECT *, ARRAY(
-    SELECT title
-    FROM tags
-    INNER JOIN submission_tag ON tags.id = tag_id
-    WHERE submission_id = submissions.id
-) AS tags
-FROM submissions WHERE status != $1",
-            status
-        )?;
-
-        Ok(data
-            .into_iter()
-            .map(|i| SubmissionWithTags {
-                base: Submission {
-                    id: i.id,
-                    user_id: i.user_id,
-                    status: i.status,
-                    name: i.name,
-                    link: i.link,
-                    date: i.date,
-                    author: i.author,
-                    additional_info: i.additional_info,
-                },
-                tags: i.tags.unwrap_or_default(),
-            })
-            .collect())
+        let mut conn = self.pool.get().await?;
+        submissions::table
+            .select((
+                Submission::as_select(),
+                array(
+                    tags::table
+                        .select(tags::title)
+                        .inner_join(submission_tag::table)
+                        .filter(submission_tag::submission_id.eq(submissions::id)),
+                ),
+            ))
+            .filter(submissions::status.ne(status))
+            .load_stream(&mut conn)
+            .await?
+            .map_ok(|(base, tags)| SubmissionWithTags { base, tags })
+            .try_collect()
+            .await
+            .map_err(Into::into)
     }
 
     pub async fn get_submission_reviews(&self, sub_id: i32) -> DbResult<Vec<Review>> {
-        query_as_all!(
-            self,
-            Review,
-            "SELECT * FROM reviews WHERE submission_id = $1",
-            sub_id
-        )
+        let mut conn = self.pool.get().await?;
+        Review::query()
+            .filter(reviews::submission_id.eq(sub_id))
+            .load(&mut conn)
+            .await
+            .map_err(Into::into)
     }
 
     pub async fn submission_exists(&self, sub_id: i32) -> DbResult<bool> {
-        query_scalar_one!(
-            self,
-            "SELECT EXISTS(SELECT 1 FROM submissions WHERE id = $1)",
-            sub_id
-        )
-        .map(Option::unwrap_or_default)
+        let mut conn = self.pool.get().await?;
+        select(exists(
+            submissions::table.filter(submissions::id.eq(sub_id)),
+        ))
+        .first(&mut conn)
+        .await
+        .map_err(Into::into)
     }
 
-    pub async fn get_tags(&self) -> DbResult<Vec<Tag>> {
-        query_as_all!(
-            self,
-            Tag,
-            "SELECT tags.title AS tag, tag_categories.title AS category FROM tag_categories JOIN tags on tag_categories.id = tags.category_id"
-        )
+    pub async fn get_all_tags(&self) -> DbResult<Vec<Tag>> {
+        let mut conn = self.pool.get().await?;
+        tags::table
+            .inner_join(tag_categories::table)
+            .select((tags::title, tag_categories::title))
+            .load_stream(&mut conn)
+            .await?
+            .map_ok(|(tag, category)| Tag { tag, category })
+            .try_collect()
+            .await
+            .map_err(Into::into)
     }
 
     pub async fn get_submissions_with_tag(&self, tag_id: i32) -> DbResult<Vec<Submission>> {
-        query_as_all!(
-            self,
-            Submission,
-            "SELECT id, user_id, status, name, link, date, author, additional_info FROM submissions INNER JOIN submission_tag ON submission_id = submissions.id WHERE tag_id = $1",
-            tag_id
-        )
+        let mut conn = self.pool.get().await?;
+        Submission::query()
+            .inner_join(submission_tag::table)
+            .filter(submission_tag::tag_id.eq(tag_id))
+            .load(&mut conn)
+            .await
+            .map_err(Into::into)
     }
 
     pub async fn get_tags_categories(&self) -> DbResult<Vec<TagCategory>> {
-        query_as_all!(
-            self,
-            TagCategory,
-            "SELECT title, panel_only, \"order\" FROM tag_categories"
-        )
+        let mut conn = self.pool.get().await?;
+        TagCategory::query()
+            .load(&mut conn)
+            .await
+            .map_err(Into::into)
     }
 
     pub async fn get_tags_categories_no_panel(&self) -> DbResult<Vec<TagCategory>> {
-        query_as_all!(
-            self,
-            TagCategory,
-            "SELECT title, panel_only, \"order\" FROM tag_categories WHERE panel_only = false"
-        )
+        let mut conn = self.pool.get().await?;
+        TagCategory::query()
+            .filter(tag_categories::panel_only.eq(false))
+            .load(&mut conn)
+            .await
+            .map_err(Into::into)
     }
 
     pub async fn get_tags_category_by_title(&self, title: &str) -> DbResult<TagCategory> {
-        query_as_one!(
-            self,
-            TagCategory,
-            "SELECT title, panel_only, \"order\" FROM tag_categories WHERE title = $1",
-            title
-        )
+        let mut conn = self.pool.get().await?;
+        TagCategory::query()
+            .filter(tag_categories::title.eq(title))
+            .first(&mut conn)
+            .await
+            .map_err(Into::into)
     }
 
     pub async fn create_submission_review(
@@ -384,123 +439,134 @@ FROM submissions WHERE status != $1",
         link: &str,
         rating: i32,
     ) -> DbResult<i32> {
-        query_scalar_one!(
-            self,
-            "INSERT INTO reviews (submission_id, author, link, rating) VALUES ($1, $2, $3, $4) RETURNING id",
-            sub_id,
+        let mut conn = self.pool.get().await?;
+        let record = NewReview {
+            submission_id: sub_id,
             author,
             link,
-            rating
-        )
+            rating,
+        };
+
+        record
+            .insert_into(reviews::table)
+            .returning(reviews::id)
+            .get_result(&mut conn)
+            .await
+            .map_err(Into::into)
     }
 
     pub async fn delete_submission_review(&self, review_id: i32) -> DbResult<()> {
-        convert_result(
-            sqlx::query!("DELETE FROM reviews WHERE id = $1", review_id)
-                .execute(&self.pool)
-                .await
-                .map(|_| ()),
-        )
+        let mut conn = self.pool.get().await?;
+        delete(reviews::table)
+            .filter(reviews::id.eq(review_id))
+            .execute(&mut conn)
+            .await?;
+        Ok(())
     }
 
     pub async fn create_tag(&self, name: &str, category: &str) -> DbResult<()> {
-        convert_result(
-            sqlx::query!("INSERT INTO tags (title, category_id) SELECT $1, tag_categories.id FROM tag_categories WHERE tag_categories.title = $2", name, category)
-                .execute(&self.pool)
-                .await
-                .map(|_| ())
-        )
+        let mut conn = self.pool.get().await?;
+        insert_into(tags::table)
+            .values((
+                tags::title.eq(name),
+                tags::category_id.eq(tag_categories::table
+                    .select(tag_categories::id)
+                    .filter(tag_categories::title.eq(category))
+                    .single_value()
+                    .assume_not_null()),
+            ))
+            .execute(&mut conn)
+            .await?;
+        Ok(())
     }
 
     pub async fn edit_tag(&self, name: &str, new_name: &str, category: &str) -> DbResult<()> {
-        convert_result(
-            sqlx::query!(
-                "
-                UPDATE tags
-                SET title = $2, category_id = (SELECT id FROM tag_categories WHERE title = $3)
-                WHERE title = $1
-                ",
-                name,
-                new_name,
-                category
-            )
-            .execute(&self.pool)
-            .await
-            .map(|_| ()),
-        )
+        let mut conn = self.pool.get().await?;
+        update(tags::table)
+            .filter(tags::title.eq(name))
+            .set((
+                tags::title.eq(new_name),
+                tags::category_id.eq(tag_categories::table
+                    .select(tag_categories::id)
+                    .filter(tag_categories::title.eq(category))
+                    .as_in_expression()),
+            ))
+            .execute(&mut conn)
+            .await?;
+        Ok(())
     }
 
     pub async fn delete_tag(&self, name: &str) -> DbResult<()> {
-        convert_result(
-            sqlx::query!("DELETE FROM tags WHERE title = $1", name)
-                .execute(&self.pool)
-                .await
-                .map(|_| ()),
-        )
+        let mut conn = self.pool.get().await?;
+        delete(tags::table)
+            .filter(tags::title.eq(name))
+            .execute(&mut conn)
+            .await?;
+        Ok(())
     }
 
     pub async fn create_tag_category(
         &self,
-        name: &str,
+        title: &str,
         panel_only: bool,
         order: i32,
     ) -> DbResult<()> {
-        convert_result(
-            sqlx::query!(
-                "INSERT INTO tag_categories (title, panel_only, \"order\") VALUES ($1, $2, $3)",
-                name,
-                panel_only,
-                order
-            )
-            .execute(&self.pool)
-            .await
-            .map(|_| ()),
-        )
+        let mut conn = self.pool.get().await?;
+        let record = NewTagCategory {
+            title,
+            panel_only,
+            order,
+        };
+
+        record
+            .insert_into(tag_categories::table)
+            .execute(&mut conn)
+            .await?;
+        Ok(())
     }
 
     pub async fn edit_tag_category(
         &self,
-        name: &str,
-        new_name: &str,
+        title: &str,
+        new_title: &str,
         panel_only: bool,
         order: i32,
     ) -> DbResult<()> {
-        convert_result(
-            sqlx::query!(
-                "
-                UPDATE tag_categories
-                SET title = $2, panel_only = $3, \"order\" = $4
-                WHERE title = $1
-                ",
-                name,
-                new_name,
-                panel_only,
-                order
-            )
-            .execute(&self.pool)
-            .await
-            .map(|_| ()),
-        )
+        let mut conn = self.pool.get().await?;
+        let values = NewTagCategory {
+            title: new_title,
+            panel_only,
+            order,
+        };
+        update(tag_categories::table)
+            .filter(tag_categories::title.eq(title))
+            .set(values)
+            .execute(&mut conn)
+            .await?;
+        Ok(())
     }
 
     pub async fn delete_tag_category(&self, name: &str) -> DbResult<()> {
-        convert_result(
-            sqlx::query!("DELETE FROM tag_categories WHERE title = $1", name)
-                .execute(&self.pool)
-                .await
-                .map(|_| ()),
-        )
+        let mut conn = self.pool.get().await?;
+        delete(tag_categories::table)
+            .filter(tag_categories::title.eq(name))
+            .execute(&mut conn)
+            .await?;
+        Ok(())
     }
 
     pub async fn get_tags_names_in_category_by_name(
         &self,
         category: &str,
     ) -> DbResult<Vec<String>> {
-        query_scalar_all!(
-            self,
-            "SELECT tags.title FROM tags JOIN tag_categories ON tag_categories.id = tags.category_id WHERE tag_categories.title = $1",
-            category
-        )
+        let mut conn = self.pool.get().await?;
+        tags::table
+            .select(tags::title)
+            .inner_join(tag_categories::table)
+            .filter(tag_categories::title.eq(category))
+            .load(&mut conn)
+            .await
+            .map_err(Into::into)
     }
 
     pub async fn query_submissions_with_tags(
@@ -510,104 +576,48 @@ FROM submissions WHERE status != $1",
         status: &[SubmissionStatus],
         date_order: Option<Order>,
     ) -> DbResult<Vec<SubmissionWithTags>> {
-        struct Inner {
-            id: i32,
-            user_id: Option<UserId>,
-            status: SubmissionStatus,
-            name: String,
-            link: String,
-            date: NaiveDate,
-            author: String,
-            additional_info: Option<String>,
-            tags: Option<Vec<String>>,
+        let mut conn = self.pool.get().await?;
+        let mut query = submissions::table
+            .select((
+                Submission::as_select(),
+                array(
+                    tags::table
+                        .select(tags::title)
+                        .inner_join(submission_tag::table)
+                        .filter(submission_tag::submission_id.eq(submissions::id)),
+                ),
+            ))
+            .filter(submissions::status.eq_any(status))
+            .offset(offset as _)
+            .into_boxed();
+
+        if let Some(limit) = limit {
+            query = query.limit(limit as _);
         }
 
-        let limit = limit.map(|v| v as i64);
+        match date_order {
+            Some(Order::Desc) => query = query.order(submissions::date.desc()),
+            Some(Order::Asc) => query = query.order(submissions::date.asc()),
+            None => query = query.order(submissions::id.desc()),
+        }
 
-        let data = match date_order {
-            Some(Order::Asc) => query_as_all!(
-                self,
-                Inner,
-                "SELECT *, ARRAY(
-                    SELECT title
-                    FROM tags
-                    INNER JOIN submission_tag ON tags.id = tag_id
-                    WHERE submission_id = submissions.id
-                ) AS tags
-                FROM submissions
-                WHERE status = ANY($1::submission_status[])
-                ORDER BY date, id
-                LIMIT $2 OFFSET $3
-                ",
-                status,
-                limit,
-                offset as i64
-            )?,
-            Some(Order::Desc) => query_as_all!(
-                self,
-                Inner,
-                "SELECT *, ARRAY(
-                    SELECT title
-                    FROM tags
-                    INNER JOIN submission_tag ON tags.id = tag_id
-                    WHERE submission_id = submissions.id
-                ) AS tags
-                FROM submissions
-                WHERE status = ANY($1::submission_status[])
-                ORDER BY date DESC, id DESC
-                LIMIT $2 OFFSET $3
-                ",
-                status,
-                limit,
-                offset as i64
-            )?,
-            None => query_as_all!(
-                self,
-                Inner,
-                "SELECT *, ARRAY(
-                    SELECT title
-                    FROM tags
-                    INNER JOIN submission_tag ON tags.id = tag_id
-                    WHERE submission_id = submissions.id
-                ) AS tags
-                FROM submissions
-                WHERE status = ANY($1::submission_status[])
-                LIMIT $2 OFFSET $3
-                ",
-                status,
-                limit,
-                offset as i64
-            )?,
-        };
-
-        Ok(data
-            .into_iter()
-            .map(|i| SubmissionWithTags {
-                base: Submission {
-                    id: i.id,
-                    user_id: i.user_id,
-                    status: i.status,
-                    name: i.name,
-                    link: i.link,
-                    date: i.date,
-                    author: i.author,
-                    additional_info: i.additional_info,
-                },
-                tags: i.tags.unwrap_or_default(),
-            })
-            .collect())
+        query
+            .load_stream(&mut conn)
+            .await?
+            .map_ok(|(base, tags)| SubmissionWithTags { base, tags })
+            .try_collect()
+            .await
+            .map_err(Into::into)
     }
 
     pub async fn query_submissions_count(&self, status: &[SubmissionStatus]) -> DbResult<u32> {
-        let count = query_scalar_one!(
-            self,
-            "SELECT COUNT(*)
-            FROM submissions
-            WHERE status = ANY($1::submission_status[])
-            ",
-            status
-        )?;
-
-        Ok(count.unwrap_or(0) as u32)
+        let mut conn = self.pool.get().await?;
+        submissions::table
+            .count()
+            .filter(submissions::status.eq_any(status))
+            .first(&mut conn)
+            .await
+            .map_err(Into::into)
+            .map(|count: i64| count as u32)
     }
 }

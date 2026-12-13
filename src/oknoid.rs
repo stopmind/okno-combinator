@@ -52,7 +52,7 @@ pub struct Oknoid {
 impl Oknoid {
     pub fn new(config: &Config) -> AuthResult<Oknoid> {
         let mut headers = HeaderMap::new();
-        let header = HeaderValue::from_str(&format!("Bearer {}", &config.internal_api_token))?;
+        let header = HeaderValue::from_str(&format!("Bearer {}", config.internal_api_token))?;
         headers.append(header::AUTHORIZATION, header);
 
         Ok(Oknoid {

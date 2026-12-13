@@ -24,5 +24,7 @@ CREATE TABLE gamejam_content (
          ON DELETE CASCADE,
     content_id INT NOT NULL
          REFERENCES community_content
-         ON DELETE CASCADE
+         ON DELETE CASCADE,
+
+    PRIMARY KEY (gamejam_id, content_id)
 );

@@ -5,7 +5,6 @@ use crate::{
         utils,
     },
     db::{DbResult, SubmissionStatus},
-    oknoid,
     oknoid::{AuthError, Role},
 };
 use axum::{
@@ -182,7 +181,7 @@ async fn edit_submission(
         .await?;
 
     ctx.db.remove_all_submission_tags(id).await?;
-    ctx.db.add_submission_tags(id, &tags_id).await?;
+    ctx.db.add_submission_tags(id, tags_id).await?;
 
     Ok(StatusCode::OK.into_response())
 }
