@@ -1,19 +1,59 @@
-use crate::api::{ApiCtx, ApiResult, old::utils};
-use axum::extract::{Path, Request, State};
+use crate::{
+    api::{ApiCtx, ApiResult},
+    model::users::Notification,
+};
+use axum::{
+    Json,
+    extract::{Path, Query, State},
+    response::IntoResponse,
+};
+use serde::{Deserialize, Serialize};
+
+#[derive(Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+enum NotificationFiler {
+    #[default]
+    All,
+    New,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default)]
+pub struct NotificationsQuery {
+    filter: NotificationFiler,
+}
+
+#[derive(Serialize)]
+pub struct NotificationResponse {
+    id: i32,
+    title: String,
+    body: String,
+}
+
+impl From<Notification> for NotificationResponse {
+    fn from(value: Notification) -> Self {
+        NotificationResponse {
+            id: value.id,
+            title: value.title,
+            body: value.body,
+        }
+    }
+}
 
 pub async fn get_user_notifications(
     State(ctx): State<ApiCtx>,
     Path(token): Path<String>,
-    request: Request,
+    Query(query): Query<NotificationsQuery>,
 ) -> ApiResult {
-    let user = ctx.oknoid.auth_user(&token).await?;
-    let id = user.id;
+    let user = ctx.users.auth_user(&token)?;
 
-    let query = request.uri().query().unwrap_or_default();
-    let url = ctx
-        .config
-        .oknoid_base
-        .join(&format!("/v1/user/{id}/notifications?{query}"))?;
+    let data = match query.filter {
+        NotificationFiler::New => ctx.db.get_no_seen_notifications(user).await?,
+        NotificationFiler::All => ctx.db.get_all_notifications(user).await?,
+    };
 
-    utils::proxy(&ctx.client, url).await
+    ctx.db.mark_all_notifications_seen(user).await?;
+
+    let model: Vec<_> = data.into_iter().map(NotificationResponse::from).collect();
+    Ok(Json(model).into_response())
 }

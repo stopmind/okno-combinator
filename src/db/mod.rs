@@ -1,6 +1,7 @@
 mod gamejams;
 mod schema;
 mod submit;
+pub mod users;
 
 use diesel_async::{
     AsyncMigrationHarness, AsyncPgConnection,
@@ -21,10 +22,13 @@ pub enum DbConnectionError {
 }
 
 #[derive(Debug, Error)]
-#[error(transparent)]
 pub enum DbError {
+    #[error(transparent)]
     ConnectionError(#[from] mobc::Error<PoolError>),
+    #[error(transparent)]
     QueryError(#[from] diesel::result::Error),
+    #[error("invalid role: {0}")]
+    InvalidRole(i32),
 }
 
 impl DbError {
@@ -35,6 +39,7 @@ impl DbError {
 
 pub type DbResult<T> = Result<T, DbError>;
 
+#[derive(Clone)]
 pub struct Database {
     pool: Pool<AsyncPgConnection>,
 }

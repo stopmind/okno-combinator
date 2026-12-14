@@ -50,6 +50,16 @@ diesel::table! {
 }
 
 diesel::table! {
+    notifications (id) {
+        id -> Int4,
+        user_id -> Int8,
+        title -> Text,
+        body -> Text,
+        seen -> Bool,
+    }
+}
+
+diesel::table! {
     reviews (id) {
         id -> Int4,
         submission_id -> Int4,
@@ -99,20 +109,44 @@ diesel::table! {
     }
 }
 
+diesel::table! {
+    users (id) {
+        id -> Int8,
+        username -> Nullable<Text>,
+        firstname -> Text,
+        reputation -> Int4,
+        bio -> Nullable<Text>,
+        banned -> Bool,
+    }
+}
+
+diesel::table! {
+    users_roles (user_id, role) {
+        user_id -> Int8,
+        role -> Int4,
+    }
+}
+
 diesel::joinable!(gamejam_content -> community_content (content_id));
 diesel::joinable!(gamejam_content -> gamejams (gamejam_id));
+diesel::joinable!(notifications -> users (user_id));
 diesel::joinable!(reviews -> submissions (submission_id));
 diesel::joinable!(submission_tag -> submissions (submission_id));
 diesel::joinable!(submission_tag -> tags (tag_id));
+diesel::joinable!(submissions -> users (user_id));
 diesel::joinable!(tags -> tag_categories (category_id));
+diesel::joinable!(users_roles -> users (user_id));
 
 diesel::allow_tables_to_appear_in_same_query!(
     community_content,
     gamejam_content,
     gamejams,
+    notifications,
     reviews,
     submission_tag,
     submissions,
     tag_categories,
     tags,
+    users,
+    users_roles,
 );

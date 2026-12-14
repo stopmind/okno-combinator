@@ -1,7 +1,8 @@
 use crate::{
-    api::{ApiContext, ApiCtx, ApiError, ApiResult, utils},
-    db::{DbResult, Submission, SubmissionStatus, SubmissionWithTags},
+    api::{ApiContext, ApiCtx, ApiResult, utils},
+    db::{Submission, SubmissionStatus, SubmissionWithTags},
 };
+use anyhow::anyhow;
 use axum::{
     Json,
     extract::{Path, State},
@@ -41,26 +42,23 @@ pub async fn get_submissions(State(ctx): State<ApiCtx>) -> ApiResult {
         .db
         .get_submissions_with_tags_without_status(SubmissionStatus::Unverified)
         .await?;
-    let model: Vec<_> = stream::iter(submissions)
-        .then(async |base| -> DbResult<SubmissionResponse> {
-            Ok(SubmissionResponse {
-                cover_image: format_cover_image(base.base.id),
-                base,
-            })
+    let model: Vec<_> = submissions
+        .into_iter()
+        .map(|base| SubmissionResponse {
+            cover_image: format_cover_image(base.base.id),
+            base,
         })
-        .try_collect()
-        .await?;
+        .collect();
 
     Ok(Json(model).into_response())
 }
 
 pub async fn submit(State(ctx): State<ApiCtx>, Json(submit_req): Json<SubmitRequest>) -> ApiResult {
-    let user = if let Some(token) = submit_req.token.as_deref() {
-        Some(ctx.oknoid.auth_user(token).await?)
+    let user_id = if let Some(token) = submit_req.token.as_deref() {
+        Some(ctx.users.auth_user(token)?)
     } else {
         None
     };
-    let user_id = user.map(|u| u.id);
 
     let tags_id: Vec<_> = match stream::iter(&submit_req.tags)
         .then(|title| ctx.db.get_tag_id_by_title(title))
@@ -186,7 +184,7 @@ pub async fn get_tags_category(
 
 async fn get_cover_url_from_url(client: &Client, url: Url) -> ApiResult<Url> {
     let Some(domain) = url.domain() else {
-        return Err(ApiError::Other(format!("can't get cover for url: {url}")));
+        return Err(anyhow!("can't get cover for url: {url}").into());
     };
 
     if domain.ends_with(".itch.io") {

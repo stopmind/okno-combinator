@@ -10,6 +10,10 @@ toml = "1.2.1"
 futures = "0.3.34"
 scraper = "0.29.0"
 mobc = "0.9.0"
+anyhow = "1.0.105"
+rand = "0.10.3"
+rand_chacha = "0.10.0"
+base64 = "0.23.1"
 
 [dependencies.chrono]
 version = "0.4.45"

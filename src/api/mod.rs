@@ -1,8 +1,4 @@
-use crate::{
-    config::Config,
-    db::{Database, DbError},
-    oknoid::{AuthError, Oknoid},
-};
+use crate::{config::Config, db::Database, model::users::Users};
 use axum::{
     Router,
     extract::Request,
@@ -15,7 +11,6 @@ use log::{error, info};
 use old::*;
 use reqwest::{Client, StatusCode};
 use std::{io, path::Path, sync::Arc};
-use thiserror::Error;
 use tokio::{
     net::{TcpListener, UnixListener},
     select,
@@ -26,45 +21,29 @@ mod old;
 mod v2;
 
 struct ApiContext {
-    db: Arc<Database>,
+    db: Database,
     client: Client,
     config: Config,
-    oknoid: Oknoid,
+    users: Users,
 }
 
 type ApiCtx = Arc<ApiContext>;
 
-#[derive(Error, Debug)]
-pub enum ApiError {
-    #[error("db error: {0:?}")]
-    DbError(#[from] DbError),
-    #[error("request to third-party api failed: {0:?}")]
-    ReqwestError(#[from] reqwest::Error),
-    #[error("failed to parse url: {0:?}")]
-    UrlParseError(#[from] url::ParseError),
-    #[error("auth error: {0}")]
-    Auth(#[from] AuthError),
-    #[error("{0}")]
-    Other(String),
-}
-
-impl From<&str> for ApiError {
-    fn from(s: &str) -> Self {
-        ApiError::Other(s.to_string())
-    }
-}
+pub struct ApiError(anyhow::Error);
 
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
-        use ApiError::*;
+        error!("{:?}", self.0);
+        StatusCode::INTERNAL_SERVER_ERROR.into_response()
+    }
+}
 
-        match self {
-            Auth(AuthError::Unauthorized) => StatusCode::UNAUTHORIZED.into_response(),
-            _ => {
-                error!("{:?}", self);
-                StatusCode::INTERNAL_SERVER_ERROR.into_response()
-            }
-        }
+impl<E> From<E> for ApiError
+where
+    E: Into<anyhow::Error>,
+{
+    fn from(value: E) -> Self {
+        Self(value.into())
     }
 }
 
@@ -124,12 +103,12 @@ fn open_unix_socket(path: &Path) -> io::Result<UnixListener> {
     UnixListener::bind(path)
 }
 
-pub async fn serve(db: Arc<Database>, config: Config) {
+pub async fn serve(db: Database, config: Config, users: Users) {
     let ctx = Arc::new(ApiContext {
         client: Client::builder().http1_only().build().unwrap(),
-        oknoid: Oknoid::new(&config).unwrap(),
-        db,
         config,
+        users,
+        db,
     });
     let router = scheme(ctx.clone());
 

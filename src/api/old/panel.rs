@@ -1,11 +1,11 @@
 use crate::{
     api::{
-        ApiCtx, ApiError, ApiResult,
+        ApiCtx, ApiResult,
         submit::{SubmissionResponse, format_cover_image},
         utils,
     },
     db::{DbResult, SubmissionStatus},
-    oknoid::{AuthError, Role},
+    model::users::Role,
 };
 use axum::{
     Json, Router,
@@ -13,7 +13,7 @@ use axum::{
     http::{StatusCode, header},
     middleware,
     middleware::Next,
-    response::IntoResponse,
+    response::{IntoResponse, Response},
     routing::{delete, get, post},
 };
 use axum_extra::extract::{
@@ -22,6 +22,7 @@ use axum_extra::extract::{
 };
 use chrono::NaiveDate;
 use futures::{StreamExt, TryStreamExt, stream};
+use log::error;
 use serde::{Deserialize, Serialize};
 
 const TOKEN_COOKIE: &str = "oknoweb_panel_token";
@@ -31,14 +32,31 @@ pub async fn auth(
     cookies: CookieJar,
     req: Request,
     next: Next,
-) -> ApiResult {
-    let cookie = cookies.get(TOKEN_COOKIE).ok_or("no auth cookie set")?;
-    let user = ctx.oknoid.auth_user(cookie.value()).await?;
+) -> Response {
+    let Some(cookie) = cookies.get(TOKEN_COOKIE) else {
+        return StatusCode::BAD_REQUEST.into_response();
+    };
+
+    let user_id = match ctx.users.auth_user(cookie.value()) {
+        Ok(user_id) => user_id,
+        Err(err) => {
+            error!("auth error: {err}");
+            return StatusCode::BAD_REQUEST.into_response();
+        }
+    };
+
+    let user = match ctx.db.get_user(user_id).await {
+        Ok(user) => user,
+        Err(err) => {
+            error!("failed to get user, in auth: {err}");
+            return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+        }
+    };
 
     if user.roles.contains(&Role::SubmitModerator) {
-        Ok(next.run(req).await)
+        next.run(req).await
     } else {
-        Err(ApiError::Auth(AuthError::Unauthorized))
+        StatusCode::UNAUTHORIZED.into_response()
     }
 }
 
@@ -74,7 +92,8 @@ struct LoginResponse {
 }
 
 async fn login(State(ctx): State<ApiCtx>, Json(token): Json<String>) -> ApiResult {
-    let user = ctx.oknoid.auth_user(&token).await?;
+    let user_id = ctx.users.auth_user(&token)?;
+    let user = ctx.db.get_user(user_id).await?;
 
     let cookie = Cookie::build((TOKEN_COOKIE, token.clone()))
         .http_only(true)
@@ -120,7 +139,7 @@ async fn reject_submission(
 
     if let Some(owner) = sub.user_id {
         let title = format!("Сабмит {} отклонен.", sub.name);
-        ctx.oknoid
+        ctx.users
             .send_notification(owner, &title, &payload.reason)
             .await?;
     }
@@ -142,7 +161,7 @@ async fn pend_submission(State(ctx): State<ApiCtx>, Path(id): Path<i32>) -> ApiR
     if let Some(owner) = sub.user_id {
         let title = format!("Сабмит {} был одобрен!", sub.name);
         let body = "Поздравляем, ваш сабмит был одобрен!";
-        ctx.oknoid.send_notification(owner, &title, body).await?;
+        ctx.users.send_notification(owner, &title, body).await?;
     }
 
     Ok(StatusCode::OK.into_response())

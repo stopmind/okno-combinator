@@ -1,5 +1,5 @@
 use super::{Database, DbResult, schema::*};
-use crate::oknoid::UserId;
+use crate::model::users::UserId;
 use chrono::NaiveDate;
 use diesel::{
     AsChangeset, ExpressionMethods, HasQuery, Insertable, NullableExpressionMethods, QueryDsl,
