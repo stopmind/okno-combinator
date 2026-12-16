@@ -1,7 +1,9 @@
-use crate::{AResult, db::Database};
+use crate::{
+    AResult,
+    db::{Database, DbResultExt},
+};
 use anyhow::{anyhow, bail};
 use base64::{Engine, prelude::BASE64_URL_SAFE_NO_PAD};
-use chrono::format::Pad;
 use rand::{RngExt, SeedableRng, rngs::SysRng};
 use rand_chacha::ChaCha20Rng;
 use serde::{Deserialize, Serialize};
@@ -206,23 +208,23 @@ impl Users {
     }
 
     pub async fn delete_user(&self, user_id: UserId) -> AResult<()> {
-        self.db.delete_user(user_id).await.map_err(Into::into)
+        self.db.delete_user(user_id).await.into_model_result()
     }
 
     pub async fn get_user(&self, user_id: UserId) -> AResult<User> {
-        self.db.get_user(user_id).await.map_err(Into::into)
+        self.db.get_user(user_id).await.into_model_result()
     }
 
     pub async fn update_user_names(
         &self,
         user_id: UserId,
-        usernames: Option<&str>,
+        username: Option<&str>,
         first_name: &str,
     ) -> AResult<()> {
         self.db
-            .update_user_names(user_id, usernames, first_name)
+            .update_user_names(user_id, username, first_name)
             .await
-            .map_err(Into::into)
+            .into_model_result()
     }
 
     pub async fn set_user_bio(&self, user_id: UserId, bio: Option<&str>) -> AResult<()> {
@@ -233,32 +235,32 @@ impl Users {
         self.db
             .set_user_banned(user_id, banned)
             .await
-            .map_err(Into::into)
+            .into_model_result()
     }
 
     pub async fn add_user_rep(&self, user_id: UserId, points: i32) -> AResult<i32> {
         self.db
             .add_user_rep(user_id, points)
             .await
-            .map_err(Into::into)
+            .into_model_result()
     }
 
-    pub async fn get_user_count(&self) -> AResult<u32> {
-        self.db.get_user_count().await.map_err(Into::into)
+    pub async fn get_users_count(&self) -> AResult<u32> {
+        self.db.get_users_count().await.map_err(Into::into)
     }
 
     pub async fn give_user_role(&self, user_id: UserId, role: Role) -> AResult<bool> {
         self.db
             .give_user_role(user_id, role)
             .await
-            .map_err(Into::into)
+            .into_model_result()
     }
 
     pub async fn take_user_role(&self, user_id: UserId, role: Role) -> AResult<bool> {
         self.db
             .take_user_role(user_id, role)
             .await
-            .map_err(Into::into)
+            .into_model_result()
     }
 
     pub async fn resolve_username(&self, username: &str) -> AResult<Option<UserId>> {

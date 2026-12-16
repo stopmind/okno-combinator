@@ -1,6 +1,6 @@
 use crate::{
     api::{ApiCtx, ApiResult},
-    model::users::{Notification, Role, User, UserId, Users},
+    model::users::{Notification, Role, User, UserId},
 };
 use axum::{
     Json,
@@ -192,7 +192,7 @@ pub async fn get_users_with_role(State(ctx): State<ApiCtx>, Path(role): Path<Rol
 }
 
 pub async fn get_users_count(State(ctx): State<ApiCtx>) -> ApiResult {
-    let count = ctx.users.get_user_count().await?;
+    let count = ctx.users.get_users_count().await?;
     Ok(Json(count).into_response())
 }
 

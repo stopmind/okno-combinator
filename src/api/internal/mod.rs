@@ -1,6 +1,6 @@
 mod users;
 
-use crate::api::{ApiCtx, old::profile::get_user_notifications};
+use crate::api::ApiCtx;
 use axum::{
     Router,
     routing::{delete, get, post},

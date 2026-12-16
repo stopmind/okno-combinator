@@ -11,6 +11,7 @@ use diesel_migrations::{EmbeddedMigrations, MigrationHarness, embed_migrations};
 use std::error::Error;
 use thiserror::Error;
 
+use crate::{AResult, model};
 pub use gamejams::*;
 pub use submit::*;
 
@@ -29,6 +30,8 @@ pub enum DbError {
     QueryError(#[from] diesel::result::Error),
     #[error("invalid role: {0}")]
     InvalidRole(i32),
+    #[error("user not found")]
+    UserNotFound,
 }
 
 impl DbError {
@@ -38,6 +41,29 @@ impl DbError {
 }
 
 pub type DbResult<T> = Result<T, DbError>;
+
+pub trait DbResultExt<T> {
+    fn user_not_found(self) -> DbResult<T>;
+    fn into_model_result(self) -> AResult<T>;
+}
+
+impl<T> DbResultExt<T> for DbResult<T> {
+    fn user_not_found(self) -> DbResult<T> {
+        if let Err(DbError::QueryError(diesel::result::Error::NotFound)) = self {
+            Err(DbError::UserNotFound)
+        } else {
+            self
+        }
+    }
+
+    fn into_model_result(self) -> AResult<T> {
+        match self {
+            Err(DbError::UserNotFound) => Err(model::users::UserIdNotFound.into()),
+            Err(err) => Err(err.into()),
+            Ok(val) => Ok(val),
+        }
+    }
+}
 
 #[derive(Clone)]
 pub struct Database {
