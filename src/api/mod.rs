@@ -1,4 +1,8 @@
-use crate::{config::Config, db::Database, model::users::Users};
+use crate::{
+    config::Config,
+    db::Database,
+    model::users::{UserIdNotFound, Users},
+};
 use axum::{
     Router,
     extract::Request,
@@ -17,6 +21,7 @@ use tokio::{
 };
 use tower_http::cors::CorsLayer;
 
+mod internal;
 mod old;
 mod v2;
 
@@ -33,8 +38,12 @@ pub struct ApiError(anyhow::Error);
 
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
-        error!("{:?}", self.0);
-        StatusCode::INTERNAL_SERVER_ERROR.into_response()
+        if self.0.is::<UserIdNotFound>() {
+            StatusCode::NOT_FOUND.into_response()
+        } else {
+            error!("{:?}", self.0);
+            StatusCode::INTERNAL_SERVER_ERROR.into_response()
+        }
     }
 }
 
@@ -110,7 +119,6 @@ pub async fn serve(db: Database, config: Config, users: Users) {
         users,
         db,
     });
-    let router = scheme(ctx.clone());
 
     let tcp = match TcpListener::bind(&ctx.config.listen_addr).await {
         Ok(listener) => listener,
@@ -128,8 +136,8 @@ pub async fn serve(db: Database, config: Config, users: Users) {
         }
     };
 
-    let tcp_join = tokio::spawn(axum::serve(tcp, router.clone()).into_future());
-    let unix_future = axum::serve(unix, router).into_future();
+    let tcp_join = tokio::spawn(axum::serve(tcp, scheme(ctx.clone())).into_future());
+    let unix_future = axum::serve(unix, internal::scheme().with_state(ctx.clone())).into_future();
 
     info!("listening on addr: http://{}", ctx.config.listen_addr);
     info!(

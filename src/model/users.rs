@@ -1,19 +1,28 @@
 use crate::{AResult, db::Database};
 use anyhow::{anyhow, bail};
 use base64::{Engine, prelude::BASE64_URL_SAFE_NO_PAD};
+use chrono::format::Pad;
 use rand::{RngExt, SeedableRng, rngs::SysRng};
 use rand_chacha::ChaCha20Rng;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::{
     collections::{BTreeMap, BTreeSet},
     sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
-use tokio::{sync::broadcast::Sender, time::sleep};
+use thiserror::Error;
+use tokio::{
+    sync::broadcast::{Receiver, Sender},
+    time::sleep,
+};
 
 pub type UserId = i64;
 
-#[derive(Clone)]
+#[derive(Debug, Error)]
+#[error("user id not found")]
+pub struct UserIdNotFound;
+
+#[derive(Clone, Serialize)]
 pub struct Notification {
     pub id: i32,
     pub user_id: UserId,
@@ -21,7 +30,7 @@ pub struct Notification {
     pub body: String,
 }
 
-#[derive(Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Serialize)]
+#[derive(Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Role {
     Admin = 1,
@@ -37,6 +46,14 @@ pub struct User {
     pub is_banned: bool,
     pub reputation: i32,
     pub bio: Option<String>,
+}
+
+#[derive(Serialize)]
+pub struct TopRecord {
+    pub id: UserId,
+    pub rep: i32,
+    pub username: Option<String>,
+    pub first_name: String,
 }
 
 const TOKEN_LIVE_DURATION: Duration = Duration::from_hours(24);
@@ -82,6 +99,10 @@ impl Users {
             })
             .into(),
         }
+    }
+
+    pub fn get_notifications_receiver(&self) -> Receiver<Notification> {
+        self.notification.subscribe()
     }
 
     pub async fn send_notification(&self, user_id: UserId, title: &str, body: &str) -> AResult<()> {
@@ -160,14 +181,105 @@ impl Users {
         }
     }
 
-    /// true if token successfully removed
-    pub fn remove(&self, user_id: UserId) -> bool {
+    pub fn revoke_token(&self, user_id: UserId) {
         let mut this = self.tokens.lock().unwrap();
         let token = this.users_tokens.remove(&user_id);
         if let Some(token) = token {
             this.tokens_users.remove(&token);
         }
+    }
 
-        token.is_some()
+    pub async fn user_exists(&self, user_id: UserId) -> AResult<bool> {
+        self.db.user_exists(user_id).await.map_err(Into::into)
+    }
+
+    pub async fn create_user(
+        &self,
+        id: UserId,
+        username: Option<&str>,
+        first_name: &str,
+    ) -> AResult<()> {
+        self.db
+            .create_user(id, username, first_name)
+            .await
+            .map_err(Into::into)
+    }
+
+    pub async fn delete_user(&self, user_id: UserId) -> AResult<()> {
+        self.db.delete_user(user_id).await.map_err(Into::into)
+    }
+
+    pub async fn get_user(&self, user_id: UserId) -> AResult<User> {
+        self.db.get_user(user_id).await.map_err(Into::into)
+    }
+
+    pub async fn update_user_names(
+        &self,
+        user_id: UserId,
+        usernames: Option<&str>,
+        first_name: &str,
+    ) -> AResult<()> {
+        self.db
+            .update_user_names(user_id, usernames, first_name)
+            .await
+            .map_err(Into::into)
+    }
+
+    pub async fn set_user_bio(&self, user_id: UserId, bio: Option<&str>) -> AResult<()> {
+        self.db.set_user_bio(user_id, bio).await.map_err(Into::into)
+    }
+
+    pub async fn set_user_banned(&self, user_id: UserId, banned: bool) -> AResult<bool> {
+        self.db
+            .set_user_banned(user_id, banned)
+            .await
+            .map_err(Into::into)
+    }
+
+    pub async fn add_user_rep(&self, user_id: UserId, points: i32) -> AResult<i32> {
+        self.db
+            .add_user_rep(user_id, points)
+            .await
+            .map_err(Into::into)
+    }
+
+    pub async fn get_user_count(&self) -> AResult<u32> {
+        self.db.get_user_count().await.map_err(Into::into)
+    }
+
+    pub async fn give_user_role(&self, user_id: UserId, role: Role) -> AResult<bool> {
+        self.db
+            .give_user_role(user_id, role)
+            .await
+            .map_err(Into::into)
+    }
+
+    pub async fn take_user_role(&self, user_id: UserId, role: Role) -> AResult<bool> {
+        self.db
+            .take_user_role(user_id, role)
+            .await
+            .map_err(Into::into)
+    }
+
+    pub async fn resolve_username(&self, username: &str) -> AResult<Option<UserId>> {
+        self.db.resolve_username(username).await.map_err(Into::into)
+    }
+
+    pub async fn resolve_first_name(&self, first_name: &str) -> AResult<Vec<UserId>> {
+        self.db
+            .resolve_first_name(first_name)
+            .await
+            .map_err(Into::into)
+    }
+
+    pub async fn get_users_with_role(&self, role: Role) -> AResult<Vec<UserId>> {
+        self.db.get_users_with_role(role).await.map_err(Into::into)
+    }
+
+    pub async fn get_users_top(&self, offset: u32, count: u32) -> AResult<Vec<TopRecord>> {
+        self.db
+            .get_users_top(offset, count)
+            .await
+            .map_err(Into::into)
     }
 }

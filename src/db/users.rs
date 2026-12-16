@@ -1,7 +1,8 @@
 use super::schema::*;
 use crate::{
+    AResult,
     db::{Database, DbError, DbResult},
-    model::users::{Notification, Role, User, UserId},
+    model::users::{Notification, Role, TopRecord, User, UserId},
 };
 use diesel::{BoolExpressionMethods, ExpressionMethods, HasQuery, Insertable, QueryDsl, update};
 use diesel_async::{RunQueryDsl, futures_util::TryStreamExt};
@@ -146,5 +147,71 @@ impl Database {
             .execute(&mut conn)
             .await?;
         Ok(())
+    }
+
+    pub async fn user_exists(&self, id: UserId) -> DbResult<bool> {
+        todo!()
+    }
+
+    pub async fn create_user(
+        &self,
+        id: UserId,
+        username: Option<&str>,
+        first_name: &str,
+    ) -> DbResult<()> {
+        todo!()
+    }
+
+    pub async fn delete_user(&self, id: UserId) -> DbResult<()> {
+        todo!()
+    }
+
+    pub async fn update_user_names(
+        &self,
+        user_id: UserId,
+        usernames: Option<&str>,
+        first_name: &str,
+    ) -> DbResult<()> {
+        todo!()
+    }
+
+    pub async fn set_user_bio(&self, user_id: UserId, bio: Option<&str>) -> DbResult<()> {
+        todo!()
+    }
+
+    pub async fn set_user_banned(&self, user_id: UserId, banned: bool) -> DbResult<bool> {
+        todo!()
+    }
+
+    pub async fn add_user_rep(&self, user_id: UserId, points: i32) -> DbResult<i32> {
+        todo!()
+    }
+
+    pub async fn get_user_count(&self) -> DbResult<u32> {
+        todo!()
+    }
+
+    pub async fn give_user_role(&self, user_id: UserId, role: Role) -> DbResult<bool> {
+        todo!()
+    }
+
+    pub async fn take_user_role(&self, user_id: UserId, role: Role) -> DbResult<bool> {
+        todo!()
+    }
+
+    pub async fn resolve_username(&self, username: &str) -> DbResult<Option<UserId>> {
+        todo!()
+    }
+
+    pub async fn resolve_first_name(&self, first_name: &str) -> DbResult<Vec<UserId>> {
+        todo!()
+    }
+
+    pub async fn get_users_with_role(&self, role: Role) -> DbResult<Vec<UserId>> {
+        todo!()
+    }
+
+    pub async fn get_users_top(&self, offset: u32, count: u32) -> DbResult<Vec<TopRecord>> {
+        todo!()
     }
 }
