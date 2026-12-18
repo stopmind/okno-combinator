@@ -2,12 +2,26 @@
 
 pub mod sql_types {
     #[derive(Clone, diesel::query_builder::QueryId, diesel::sql_types::SqlType)]
+    #[diesel(postgres_type(name = "edit_field"))]
+    #[diesel(enum_type)]
+    pub struct EditField;
+
+    #[derive(Clone, diesel::query_builder::QueryId, diesel::sql_types::SqlType)]
     #[diesel(postgres_type(name = "submission_status"))]
     #[diesel(enum_type)]
     pub struct SubmissionStatus;
 }
 
 pub mod rust_types {
+    #[derive(Clone, Copy, Debug, Eq, PartialEq, diesel::types::Enum)]
+    #[diesel(sql_type = super::sql_types::EditField)]
+    pub enum EditField {
+        #[diesel(rename = "bio")]
+        Bio,
+        #[diesel(rename = "site")]
+        Site,
+    }
+
     #[derive(Clone, Copy, Debug, Eq, PartialEq, diesel::types::Enum)]
     #[diesel(sql_type = super::sql_types::SubmissionStatus)]
     pub enum SubmissionStatus {
@@ -28,6 +42,18 @@ diesel::table! {
         author -> Text,
         label -> Text,
         description -> Text,
+    }
+}
+
+diesel::table! {
+    use diesel::sql_types::*;
+    use super::sql_types::EditField;
+
+    edit_requests (id) {
+        id -> Int4,
+        user_id -> Int8,
+        field -> EditField,
+        value -> Nullable<Text>,
     }
 }
 
@@ -117,6 +143,14 @@ diesel::table! {
         reputation -> Int4,
         bio -> Nullable<Text>,
         banned -> Bool,
+        itch -> Nullable<Text>,
+        youtube -> Nullable<Text>,
+        tg_channel -> Nullable<Text>,
+        soundcloud -> Nullable<Text>,
+        bandcamp -> Nullable<Text>,
+        github -> Nullable<Text>,
+        boosty -> Nullable<Text>,
+        site -> Nullable<Text>,
     }
 }
 
@@ -127,6 +161,7 @@ diesel::table! {
     }
 }
 
+diesel::joinable!(edit_requests -> users (user_id));
 diesel::joinable!(gamejam_content -> community_content (content_id));
 diesel::joinable!(gamejam_content -> gamejams (gamejam_id));
 diesel::joinable!(notifications -> users (user_id));
@@ -139,6 +174,7 @@ diesel::joinable!(users_roles -> users (user_id));
 
 diesel::allow_tables_to_appear_in_same_query!(
     community_content,
+    edit_requests,
     gamejam_content,
     gamejams,
     notifications,

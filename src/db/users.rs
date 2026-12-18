@@ -4,14 +4,35 @@ use crate::{
     model::users::{Notification, Role, TopRecord, User, UserId},
 };
 use diesel::{
-    BoolExpressionMethods, ExpressionMethods, HasQuery, Insertable, OptionalExtension, QueryDsl,
-    delete,
+    AsChangeset, BoolExpressionMethods, ExpressionMethods, HasQuery, Insertable, OptionalExtension,
+    QueryDsl, delete,
     dsl::{count, exists},
+    insert_into,
     pg::returning::old,
     select, update,
 };
 use diesel_async::{RunQueryDsl, futures_util::TryStreamExt};
+use diesel_enums::pg_enum;
 use futures::StreamExt;
+use serde::Serialize;
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+#[pg_enum]
+#[db(sql_type=sql_types::EditField)]
+pub enum EditField {
+    Bio,
+    Site,
+}
+
+#[derive(HasQuery)]
+#[diesel(table_name = edit_requests)]
+pub struct EditRequest {
+    pub id: i32,
+    pub user_id: UserId,
+    pub field: EditField,
+    pub value: Option<String>,
+}
 
 #[derive(Insertable)]
 #[diesel(table_name = notifications)]
@@ -29,6 +50,26 @@ struct UserData {
     pub banned: bool,
     pub reputation: i32,
     pub bio: Option<String>,
+    pub itch: Option<String>,
+    pub youtube: Option<String>,
+    pub tg_channel: Option<String>,
+    pub soundcloud: Option<String>,
+    pub bandcamp: Option<String>,
+    pub github: Option<String>,
+    pub boosty: Option<String>,
+    pub site: Option<String>,
+}
+
+#[derive(AsChangeset)]
+#[diesel(table_name = users)]
+pub struct UserLinks {
+    pub itch: Option<String>,
+    pub youtube: Option<String>,
+    pub tg_channel: Option<String>,
+    pub soundcloud: Option<String>,
+    pub bandcamp: Option<String>,
+    pub github: Option<String>,
+    pub boosty: Option<String>,
 }
 
 #[derive(Insertable)]
@@ -130,6 +171,14 @@ impl Database {
             is_banned: user.banned,
             reputation: user.reputation,
             bio: user.bio,
+            itch: user.itch,
+            youtube: user.youtube,
+            tg_channel: user.tg_channel,
+            soundcloud: user.soundcloud,
+            bandcamp: user.bandcamp,
+            github: user.github,
+            boosty: user.boosty,
+            site: user.site,
         })
     }
 
@@ -242,6 +291,42 @@ impl Database {
             return Err(DbError::UserNotFound);
         }
         Ok(())
+    }
+
+    pub async fn set_user_site(&self, user_id: UserId, site: Option<&str>) -> DbResult<()> {
+        let mut conn = self.pool.get().await?;
+        let count = update(users::table)
+            .filter(users::id.eq(user_id))
+            .set(users::site.eq(site))
+            .execute(&mut conn)
+            .await?;
+
+        if count == 0 {
+            return Err(DbError::UserNotFound);
+        }
+        Ok(())
+    }
+
+    pub async fn get_user_bio(&self, user_id: UserId) -> DbResult<Option<String>> {
+        let mut conn = self.pool.get().await?;
+        users::table
+            .select(users::bio)
+            .filter(users::id.eq(user_id))
+            .first(&mut conn)
+            .await
+            .map_err(Into::into)
+            .user_not_found()
+    }
+
+    pub async fn get_user_site(&self, user_id: UserId) -> DbResult<Option<String>> {
+        let mut conn = self.pool.get().await?;
+        users::table
+            .select(users::site)
+            .filter(users::id.eq(user_id))
+            .first(&mut conn)
+            .await
+            .map_err(Into::into)
+            .user_not_found()
     }
 
     pub async fn set_user_banned(&self, user_id: UserId, banned: bool) -> DbResult<bool> {
@@ -362,5 +447,64 @@ impl Database {
             .try_collect()
             .await
             .map_err(Into::into)
+    }
+
+    pub async fn set_user_links(&self, user_id: UserId, edit: UserLinks) -> DbResult<()> {
+        let mut conn = self.pool.get().await?;
+        let count = update(users::table)
+            .filter(users::id.eq(user_id))
+            .set(edit)
+            .execute(&mut conn)
+            .await?;
+
+        if count == 0 {
+            return Err(DbError::UserNotFound);
+        }
+
+        Ok(())
+    }
+
+    pub async fn create_edit_request(
+        &self,
+        user_id: UserId,
+        field: EditField,
+        value: Option<&str>,
+    ) -> DbResult<()> {
+        let mut conn = self.pool.get().await?;
+        insert_into(edit_requests::table)
+            .values((
+                edit_requests::user_id.eq(user_id),
+                edit_requests::field.eq(field),
+                edit_requests::value.eq(value),
+            ))
+            .execute(&mut conn)
+            .await?;
+        Ok(())
+    }
+
+    pub async fn get_edit_requests(&self) -> DbResult<Vec<EditRequest>> {
+        let mut conn = self.pool.get().await?;
+        EditRequest::query()
+            .load(&mut conn)
+            .await
+            .map_err(Into::into)
+    }
+
+    pub async fn get_edit_request(&self, id: i32) -> DbResult<EditRequest> {
+        let mut conn = self.pool.get().await?;
+        EditRequest::query()
+            .filter(edit_requests::id.eq(id))
+            .first(&mut conn)
+            .await
+            .map_err(Into::into)
+    }
+
+    pub async fn delete_edit_request(&self, id: i32) -> DbResult<()> {
+        let mut conn = self.pool.get().await?;
+        delete(edit_requests::table)
+            .filter(edit_requests::id.eq(id))
+            .execute(&mut conn)
+            .await?;
+        Ok(())
     }
 }

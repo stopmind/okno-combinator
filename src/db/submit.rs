@@ -229,7 +229,7 @@ impl Database {
             author,
             additional_info,
             date,
-            user_id
+            user_id,
         };
 
         update(submissions::table)

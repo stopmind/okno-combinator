@@ -1,7 +1,10 @@
 use crate::{
     config::Config,
     db::Database,
-    model::users::{UserIdNotFound, Users},
+    model::{
+        submissions::Submissions,
+        users::{UserIdNotFound, Users},
+    },
 };
 use axum::{
     Router,
@@ -20,7 +23,6 @@ use tokio::{
     select,
 };
 use tower_http::cors::CorsLayer;
-use crate::model::submissions::Submissions;
 
 mod internal;
 mod old;
@@ -31,7 +33,7 @@ struct ApiContext {
     client: Client,
     config: Config,
     users: Users,
-    subs: Submissions
+    subs: Submissions,
 }
 
 type ApiCtx = Arc<ApiContext>;
@@ -95,7 +97,7 @@ fn scheme(ctx: Arc<ApiContext>) -> Router {
         .route("/community/content/{id}/cover", get(gamejams::get_community_content_cover))
         .route("/profile/{token}/notifications", get(profile::get_user_notifications))
         
-        .nest("/v2/", v2::scheme())
+        .nest("/v2/", v2::scheme(ctx.clone()))
 
         .with_state(ctx)
         .layer(CorsLayer::permissive());
@@ -120,7 +122,7 @@ pub async fn serve(db: Database, config: Config, users: Users, subs: Submissions
         config,
         users,
         db,
-        subs
+        subs,
     });
 
     let tcp = match TcpListener::bind(&ctx.config.listen_addr).await {

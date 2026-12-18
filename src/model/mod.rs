@@ -1,2 +1,2 @@
-pub mod users;
 pub mod submissions;
+pub mod users;

@@ -4,8 +4,11 @@ use crate::{
         submit::{SubmissionResponse, format_cover_image},
         utils,
     },
-    db::{DbResult, SubmissionStatus},
-    model::users::Role,
+    db::{
+        DbResult, SubmissionStatus,
+        users::{EditField, EditRequest},
+    },
+    model::users::{Role, UserId},
 };
 use axum::{
     Json, Router,
@@ -24,7 +27,6 @@ use chrono::NaiveDate;
 use futures::{StreamExt, TryStreamExt, stream};
 use log::error;
 use serde::{Deserialize, Serialize};
-use crate::model::users::UserId;
 
 const TOKEN_COOKIE: &str = "oknoweb_panel_token";
 
@@ -83,6 +85,9 @@ pub fn scheme(ctx: ApiCtx) -> Router<ApiCtx> {
         .route("/tags/categories/", post(create_category))
         .route("/tags/categories/{id}/edit", post(edit_category))
         .route("/tags/categories/{id}/delete", post(delete_category))
+        .route("/edit_requests", get(get_edit_requests))
+        .route("/edit_requests/{id}/reject", post(reject_edit_request))
+        .route("/edit_requests/{id}/approve", post(approve_edit_request))
         .layer(middleware::from_fn_with_state(ctx, auth))
         .route("/login", post(login))
 }
@@ -90,6 +95,26 @@ pub fn scheme(ctx: ApiCtx) -> Router<ApiCtx> {
 #[derive(Serialize)]
 struct LoginResponse {
     is_moderator: bool,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct EditRequestResponse {
+    id: i32,
+    user_id: UserId,
+    field: EditField,
+    value: Option<String>,
+}
+
+impl From<EditRequest> for EditRequestResponse {
+    fn from(value: EditRequest) -> Self {
+        Self {
+            id: value.id,
+            user_id: value.user_id,
+            field: value.field,
+            value: value.value,
+        }
+    }
 }
 
 async fn login(State(ctx): State<ApiCtx>, Json(token): Json<String>) -> ApiResult {
@@ -177,7 +202,7 @@ struct EditSubmissionRequest {
     pub author: String,
     pub tags: Vec<String>,
     pub date: NaiveDate,
-    pub author_id: Option<UserId>
+    pub author_id: Option<UserId>,
 }
 
 async fn edit_submission(
@@ -185,16 +210,18 @@ async fn edit_submission(
     Path(id): Path<i32>,
     Json(request): Json<EditSubmissionRequest>,
 ) -> ApiResult {
-    ctx.subs.edit_submission(
-        id,
-        &request.name,
-        &request.link,
-        &request.author,
-        request.additional_info.as_deref(),
-        request.date,
-        request.tags.iter().map(String::as_str),
-        request.author_id
-    ).await?;
+    ctx.subs
+        .edit_submission(
+            id,
+            &request.name,
+            &request.link,
+            &request.author,
+            request.additional_info.as_deref(),
+            request.date,
+            request.tags.iter().map(String::as_str),
+            request.author_id,
+        )
+        .await?;
 
     Ok(StatusCode::OK.into_response())
 }
@@ -359,5 +386,21 @@ async fn edit_category(
 
 async fn delete_category(State(ctx): State<ApiCtx>, Path(category): Path<String>) -> ApiResult {
     ctx.db.delete_tag_category(&category).await?;
+    Ok(StatusCode::OK.into_response())
+}
+
+async fn get_edit_requests(State(ctx): State<ApiCtx>) -> ApiResult {
+    let data = ctx.users.get_all_edit_requests().await?;
+    let response: Vec<_> = data.into_iter().map(EditRequestResponse::from).collect();
+    Ok(Json(response).into_response())
+}
+
+async fn approve_edit_request(State(ctx): State<ApiCtx>, Path(id): Path<i32>) -> ApiResult {
+    ctx.users.approve_edit_request(id).await?;
+    Ok(StatusCode::OK.into_response())
+}
+
+async fn reject_edit_request(State(ctx): State<ApiCtx>, Path(id): Path<i32>) -> ApiResult {
+    ctx.users.reject_edit_request(id).await?;
     Ok(StatusCode::OK.into_response())
 }

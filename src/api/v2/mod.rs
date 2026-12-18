@@ -1,52 +1,30 @@
-use crate::{
-    api::{
-        ApiCtx,
-        v2::submit::{get_submissions_count, query_submissions},
+use crate::api::{
+    ApiCtx,
+    v2::{
+        profile::auth,
+        submit::{get_submissions_count, query_submissions},
     },
-    db::{SubmissionStatus, SubmissionWithTags},
 };
-use axum::{Router, routing::get};
-use chrono::NaiveDate;
-use serde::Serialize;
+use axum::{
+    Router, middleware,
+    routing::{get, post},
+};
 
+mod profile;
 mod submit;
 
-#[derive(Serialize)]
-pub struct SubmissionsCountResponse {
-    pub total: u32,
-    pub pages: u32,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SubmissionResponse {
-    pub id: i32,
-    pub status: SubmissionStatus,
-    pub name: String,
-    pub link: String,
-    pub date: NaiveDate,
-    pub author: String,
-    pub additional_info: Option<String>,
-    pub tags: Vec<String>,
-}
-
-impl From<SubmissionWithTags> for SubmissionResponse {
-    fn from(value: SubmissionWithTags) -> Self {
-        Self {
-            id: value.base.id,
-            status: value.base.status,
-            name: value.base.name,
-            link: value.base.link,
-            date: value.base.date,
-            author: value.base.author,
-            additional_info: value.base.additional_info,
-            tags: value.tags,
-        }
-    }
-}
-
-pub fn scheme() -> Router<ApiCtx> {
+pub fn scheme(ctx: ApiCtx) -> Router<ApiCtx> {
     Router::new()
+        .route("/login", post(profile::login))
+        .route("/user/{id}", get(profile::get_user_profile))
+        .merge(
+            Router::new()
+                .route(
+                    "/me",
+                    get(profile::get_my_profile).post(profile::update_my_profile),
+                )
+                .layer(middleware::from_fn_with_state(ctx, auth)),
+        )
         .route("/submissions", get(query_submissions))
         .route("/submissions/count", get(get_submissions_count))
 }

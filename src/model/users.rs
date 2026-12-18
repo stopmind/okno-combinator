@@ -1,6 +1,9 @@
 use crate::{
     AResult,
-    db::{Database, DbResultExt},
+    db::{
+        Database, DbResultExt,
+        users::{EditField, EditRequest, UserLinks},
+    },
 };
 use anyhow::{anyhow, bail};
 use base64::{Engine, prelude::BASE64_URL_SAFE_NO_PAD};
@@ -48,6 +51,26 @@ pub struct User {
     pub is_banned: bool,
     pub reputation: i32,
     pub bio: Option<String>,
+    pub itch: Option<String>,
+    pub youtube: Option<String>,
+    pub tg_channel: Option<String>,
+    pub soundcloud: Option<String>,
+    pub bandcamp: Option<String>,
+    pub github: Option<String>,
+    pub boosty: Option<String>,
+    pub site: Option<String>,
+}
+
+pub struct EditUser {
+    pub bio: Option<String>,
+    pub itch: Option<String>,
+    pub youtube: Option<String>,
+    pub tg_channel: Option<String>,
+    pub soundcloud: Option<String>,
+    pub bandcamp: Option<String>,
+    pub github: Option<String>,
+    pub boosty: Option<String>,
+    pub site: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -283,5 +306,79 @@ impl Users {
             .get_users_top(offset, count)
             .await
             .map_err(Into::into)
+    }
+
+    async fn create_edit_request(
+        &self,
+        user_id: UserId,
+        field: EditField,
+        value: Option<&str>,
+    ) -> AResult<()> {
+        self.db
+            .create_edit_request(user_id, field, value)
+            .await
+            .map_err(Into::into)
+    }
+
+    pub async fn get_all_edit_requests(&self) -> AResult<Vec<EditRequest>> {
+        self.db.get_edit_requests().await.map_err(Into::into)
+    }
+
+    pub async fn reject_edit_request(&self, id: i32) -> AResult<()> {
+        self.db.delete_edit_request(id).await.map_err(Into::into)
+    }
+
+    pub async fn approve_edit_request(&self, id: i32) -> AResult<()> {
+        let request = self.db.get_edit_request(id).await?;
+        self.db.delete_edit_request(id).await?;
+
+        match request.field {
+            EditField::Bio => {
+                self.db
+                    .set_user_bio(request.user_id, request.value.as_deref())
+                    .await?
+            }
+            EditField::Site => {
+                self.db
+                    .set_user_site(request.user_id, request.value.as_deref())
+                    .await?
+            }
+        };
+
+        Ok(())
+    }
+
+    pub async fn update_user(&self, user_id: UserId, edit: EditUser) -> AResult<()> {
+        self.db
+            .set_user_links(
+                user_id,
+                UserLinks {
+                    itch: edit.itch,
+                    youtube: edit.youtube,
+                    tg_channel: edit.tg_channel,
+                    soundcloud: edit.soundcloud,
+                    bandcamp: edit.bandcamp,
+                    github: edit.github,
+                    boosty: edit.boosty,
+                },
+            )
+            .await
+            .into_model_result()?;
+
+        if edit.bio.is_none() {
+            self.db.set_user_bio(user_id, None).await?;
+        } else if edit.bio != self.db.get_user_bio(user_id).await? {
+            self.create_edit_request(user_id, EditField::Bio, edit.bio.as_deref())
+                .await?;
+        }
+
+        if edit.site.is_none() {
+            self.db.set_user_site(user_id, None).await?;
+        } else if edit.site != self.db.get_user_site(user_id).await? {
+            self.create_edit_request(user_id, EditField::Site, edit.site.as_deref())
+                .await?;
+        }
+
+        Ok(())
     }
 }

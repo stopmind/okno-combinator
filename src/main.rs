@@ -5,9 +5,12 @@ mod config;
 mod db;
 pub mod model;
 
-use crate::{config::Config, db::Database, model::users::Users};
+use crate::{
+    config::Config,
+    db::Database,
+    model::{submissions::Submissions, users::Users},
+};
 use log::LevelFilter;
-use crate::model::submissions::Submissions;
 
 pub type AResult<T> = anyhow::Result<T>;
 

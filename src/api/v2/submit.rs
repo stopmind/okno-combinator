@@ -1,12 +1,10 @@
 use crate::{
-    api::{
-        ApiCtx, ApiResult,
-        v2::{SubmissionResponse, SubmissionsCountResponse},
-    },
-    db::{Order, SubmissionStatus},
+    api::{ApiCtx, ApiResult},
+    db::{Order, SubmissionStatus, SubmissionWithTags},
 };
 use axum::{Json, extract::State};
-use serde::Deserialize;
+use chrono::NaiveDate;
+use serde::{Deserialize, Serialize};
 use serde_qs::axum::QsQuery;
 
 #[derive(Deserialize, Copy, Clone, Default)]
@@ -97,4 +95,38 @@ pub async fn get_submissions_count(
             total.div_ceil(query.size)
         },
     }))
+}
+
+#[derive(Serialize)]
+pub struct SubmissionsCountResponse {
+    pub total: u32,
+    pub pages: u32,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SubmissionResponse {
+    pub id: i32,
+    pub status: SubmissionStatus,
+    pub name: String,
+    pub link: String,
+    pub date: NaiveDate,
+    pub author: String,
+    pub additional_info: Option<String>,
+    pub tags: Vec<String>,
+}
+
+impl From<SubmissionWithTags> for SubmissionResponse {
+    fn from(value: SubmissionWithTags) -> Self {
+        Self {
+            id: value.base.id,
+            status: value.base.status,
+            name: value.base.name,
+            link: value.base.link,
+            date: value.base.date,
+            author: value.base.author,
+            additional_info: value.base.additional_info,
+            tags: value.tags,
+        }
+    }
 }
