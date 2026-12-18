@@ -7,6 +7,7 @@ pub mod model;
 
 use crate::{config::Config, db::Database, model::users::Users};
 use log::LevelFilter;
+use crate::model::submissions::Submissions;
 
 pub type AResult<T> = anyhow::Result<T>;
 
@@ -17,10 +18,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let config = Config::load()?;
     let db = Database::connect(&config.database_url).await?;
     let users = Users::new(db.clone());
+    let subs = Submissions::new(db.clone());
 
     tokio::spawn(users.clear_token_worker());
 
-    api::serve(db, config, users).await;
+    api::serve(db, config, users, subs).await;
 
     Ok(())
 }

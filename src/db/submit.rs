@@ -118,6 +118,7 @@ struct UpdateSubmission<'a> {
     author: &'a str,
     additional_info: Option<&'a str>,
     date: NaiveDate,
+    user_id: Option<UserId>,
 }
 
 #[derive(Insertable)]
@@ -210,6 +211,7 @@ impl Database {
         Ok(())
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub async fn edit_submission(
         &self,
         sub_id: i32,
@@ -218,6 +220,7 @@ impl Database {
         author: &str,
         additional_info: Option<&str>,
         date: NaiveDate,
+        user_id: Option<UserId>,
     ) -> DbResult<()> {
         let mut conn = self.pool.get().await?;
         let record = UpdateSubmission {
@@ -226,6 +229,7 @@ impl Database {
             author,
             additional_info,
             date,
+            user_id
         };
 
         update(submissions::table)

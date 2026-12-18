@@ -20,6 +20,7 @@ use tokio::{
     select,
 };
 use tower_http::cors::CorsLayer;
+use crate::model::submissions::Submissions;
 
 mod internal;
 mod old;
@@ -30,6 +31,7 @@ struct ApiContext {
     client: Client,
     config: Config,
     users: Users,
+    subs: Submissions
 }
 
 type ApiCtx = Arc<ApiContext>;
@@ -112,12 +114,13 @@ fn open_unix_socket(path: &Path) -> io::Result<UnixListener> {
     UnixListener::bind(path)
 }
 
-pub async fn serve(db: Database, config: Config, users: Users) {
+pub async fn serve(db: Database, config: Config, users: Users, subs: Submissions) {
     let ctx = Arc::new(ApiContext {
         client: Client::builder().http1_only().build().unwrap(),
         config,
         users,
         db,
+        subs
     });
 
     let tcp = match TcpListener::bind(&ctx.config.listen_addr).await {

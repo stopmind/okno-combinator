@@ -24,6 +24,7 @@ use chrono::NaiveDate;
 use futures::{StreamExt, TryStreamExt, stream};
 use log::error;
 use serde::{Deserialize, Serialize};
+use crate::model::users::UserId;
 
 const TOKEN_COOKIE: &str = "oknoweb_panel_token";
 
@@ -176,6 +177,7 @@ struct EditSubmissionRequest {
     pub author: String,
     pub tags: Vec<String>,
     pub date: NaiveDate,
+    pub author_id: Option<UserId>
 }
 
 async fn edit_submission(
@@ -183,24 +185,16 @@ async fn edit_submission(
     Path(id): Path<i32>,
     Json(request): Json<EditSubmissionRequest>,
 ) -> ApiResult {
-    let tags_id: Vec<_> = stream::iter(&request.tags)
-        .then(|title| ctx.db.get_tag_id_by_title(title))
-        .try_collect()
-        .await?;
-
-    ctx.db
-        .edit_submission(
-            id,
-            &request.name,
-            &request.link,
-            &request.author,
-            request.additional_info.as_deref(),
-            request.date,
-        )
-        .await?;
-
-    ctx.db.remove_all_submission_tags(id).await?;
-    ctx.db.add_submission_tags(id, tags_id).await?;
+    ctx.subs.edit_submission(
+        id,
+        &request.name,
+        &request.link,
+        &request.author,
+        request.additional_info.as_deref(),
+        request.date,
+        request.tags.iter().map(String::as_str),
+        request.author_id
+    ).await?;
 
     Ok(StatusCode::OK.into_response())
 }
