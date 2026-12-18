@@ -1,5 +1,6 @@
 use crate::{
     AResult,
+    config::Config,
     db::{
         Database, DbResultExt,
         users::{EditField, EditRequest, UserLinks},
@@ -95,6 +96,7 @@ pub struct Users {
     db: Database,
     notification: Sender<Notification>,
     tokens: Arc<Mutex<Tokens>>,
+    config: Arc<Config>,
 }
 
 impl Tokens {
@@ -113,9 +115,10 @@ impl Tokens {
 }
 
 impl Users {
-    pub fn new(db: Database) -> Self {
+    pub fn new(db: Database, config: Arc<Config>) -> Self {
         Self {
             db,
+            config,
             notification: Sender::new(20),
             tokens: Mutex::new(Tokens {
                 rng: ChaCha20Rng::try_from_rng(&mut SysRng).unwrap(),
@@ -235,7 +238,16 @@ impl Users {
     }
 
     pub async fn get_user(&self, user_id: UserId) -> AResult<User> {
-        self.db.get_user(user_id).await.into_model_result()
+        self.db
+            .get_user(user_id)
+            .await
+            .into_model_result()
+            .map(|mut user| {
+                if self.config.super_admins.contains(&user_id) {
+                    user.roles.insert(Role::SuperAdmin);
+                }
+                user
+            })
     }
 
     pub async fn update_user_names(

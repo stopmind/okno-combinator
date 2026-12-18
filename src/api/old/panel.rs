@@ -48,7 +48,7 @@ pub async fn auth(
         }
     };
 
-    let user = match ctx.db.get_user(user_id).await {
+    let user = match ctx.users.get_user(user_id).await {
         Ok(user) => user,
         Err(err) => {
             error!("failed to get user, in auth: {err}");

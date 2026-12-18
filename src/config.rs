@@ -1,5 +1,6 @@
+use crate::model::users::UserId;
 use serde::Deserialize;
-use std::{env, fs, io, path::PathBuf};
+use std::{collections::BTreeSet, env, fs, io, path::PathBuf};
 use thiserror::Error;
 use url::Url;
 
@@ -25,6 +26,7 @@ pub struct Config {
     pub listen_addr: String,
     pub unix_path: PathBuf,
     pub oknoid_base: Url,
+    pub super_admins: BTreeSet<UserId>,
 }
 
 impl Config {

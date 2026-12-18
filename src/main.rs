@@ -11,6 +11,7 @@ use crate::{
     model::{submissions::Submissions, users::Users},
 };
 use log::LevelFilter;
+use std::sync::Arc;
 
 pub type AResult<T> = anyhow::Result<T>;
 
@@ -18,9 +19,9 @@ pub type AResult<T> = anyhow::Result<T>;
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     stop_log::init(None, LevelFilter::Info);
 
-    let config = Config::load()?;
+    let config = Arc::new(Config::load()?);
     let db = Database::connect(&config.database_url).await?;
-    let users = Users::new(db.clone());
+    let users = Users::new(db.clone(), config.clone());
     let subs = Submissions::new(db.clone());
 
     tokio::spawn(users.clear_token_worker());

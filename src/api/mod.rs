@@ -31,7 +31,7 @@ mod v2;
 struct ApiContext {
     db: Database,
     client: Client,
-    config: Config,
+    config: Arc<Config>,
     users: Users,
     subs: Submissions,
 }
@@ -116,7 +116,7 @@ fn open_unix_socket(path: &Path) -> io::Result<UnixListener> {
     UnixListener::bind(path)
 }
 
-pub async fn serve(db: Database, config: Config, users: Users, subs: Submissions) {
+pub async fn serve(db: Database, config: Arc<Config>, users: Users, subs: Submissions) {
     let ctx = Arc::new(ApiContext {
         client: Client::builder().http1_only().build().unwrap(),
         config,
