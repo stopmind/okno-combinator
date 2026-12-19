@@ -5,7 +5,7 @@ use crate::{
         utils,
     },
     db::{
-        DbResult, SubmissionStatus,
+        DbResult,
         users::{EditField, EditRequest},
     },
     model::users::{Role, UserId},
@@ -158,38 +158,17 @@ async fn reject_submission(
     Path(id): Path<i32>,
     Json(payload): Json<RejectRequest>,
 ) -> ApiResult {
-    ctx.db
-        .set_submission_status(id, SubmissionStatus::Rejected)
-        .await?;
-    let sub = ctx.db.get_submission(id).await?;
-
-    if let Some(owner) = sub.user_id {
-        let title = format!("Сабмит {} отклонен.", sub.name);
-        ctx.users
-            .send_notification(owner, &title, &payload.reason)
-            .await?;
-    }
-
+    ctx.subs.reject_submission(id, &payload.reason).await?;
     Ok(StatusCode::OK.into_response())
 }
 
 async fn delete_submission(State(ctx): State<ApiCtx>, Path(id): Path<i32>) -> ApiResult {
-    ctx.db.delete_submission(id).await?;
+    ctx.subs.delete_submission(id).await?;
     Ok(StatusCode::OK.into_response())
 }
 
 async fn pend_submission(State(ctx): State<ApiCtx>, Path(id): Path<i32>) -> ApiResult {
-    ctx.db
-        .set_submission_status(id, SubmissionStatus::Verified)
-        .await?;
-
-    let sub = ctx.db.get_submission(id).await?;
-    if let Some(owner) = sub.user_id {
-        let title = format!("Сабмит {} был одобрен!", sub.name);
-        let body = "Поздравляем, ваш сабмит был одобрен!";
-        ctx.users.send_notification(owner, &title, body).await?;
-    }
-
+    ctx.subs.approve_submission(id).await?;
     Ok(StatusCode::OK.into_response())
 }
 

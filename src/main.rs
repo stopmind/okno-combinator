@@ -19,8 +19,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let config = Arc::new(Config::load()?);
     let db = Database::connect(&config.database_url).await?;
-    let users = Users::new(db.clone(), config.clone());
-    let subs = Submissions::new(db.clone());
+    let users = Arc::new(Users::new(db.clone(), config.clone()));
+    let subs = Submissions::new(db.clone(), users.clone());
 
     tokio::spawn(users.clear_token_worker());
 

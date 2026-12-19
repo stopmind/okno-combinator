@@ -1,22 +1,25 @@
 use crate::{
     AResult,
     db::{Database, Submission, SubmissionStatus},
-    model::users::UserId,
+    model::users::{UserId, Users},
 };
 use chrono::NaiveDate;
 use diesel_async::futures_util::stream;
 use futures::{StreamExt, TryStreamExt};
+use std::sync::Arc;
 use tokio::sync::broadcast::{Receiver, Sender};
 
 pub struct Submissions {
     db: Database,
+    users: Arc<Users>,
     new_submissions: Sender<Submission>,
 }
 
 impl Submissions {
-    pub fn new(db: Database) -> Self {
+    pub fn new(db: Database, users: Arc<Users>) -> Self {
         Self {
             db,
+            users,
             new_submissions: Sender::new(10),
         }
     }
@@ -51,6 +54,40 @@ impl Submissions {
         Ok(())
     }
 
+    pub async fn approve_submission(&self, id: i32) -> AResult<()> {
+        self.db
+            .set_submission_status(id, SubmissionStatus::Verified)
+            .await?;
+
+        let sub = self.db.get_submission(id).await?;
+        if let Some(owner) = sub.user_id {
+            let title = format!("Сабмит {} был одобрен!", sub.name);
+            let body = "Поздравляем, ваш сабмит был одобрен!";
+            self.users.send_notification(owner, &title, body).await?;
+        }
+
+        let _ = self.new_submissions.send(sub);
+        Ok(())
+    }
+
+    pub async fn reject_submission(&self, id: i32, reason: &str) -> AResult<()> {
+        self.db
+            .set_submission_status(id, SubmissionStatus::Rejected)
+            .await?;
+        let sub = self.db.get_submission(id).await?;
+
+        if let Some(owner) = sub.user_id {
+            let title = format!("Сабмит {} отклонен.", sub.name);
+            self.users.send_notification(owner, &title, reason).await?;
+        }
+
+        Ok(())
+    }
+
+    pub async fn delete_submission(&self, id: i32) -> AResult<()> {
+        self.db.delete_submission(id).await.map_err(Into::into)
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub async fn create_submission(
         &self,
@@ -73,17 +110,6 @@ impl Submissions {
             .await?;
 
         self.db.add_submission_tags(res.0, tags_id).await?;
-
-        let _ = self.new_submissions.send(Submission {
-            id: res.0,
-            user_id,
-            status,
-            name: name.to_string(),
-            link: link.to_string(),
-            date: res.1,
-            author: author.to_string(),
-            additional_info: additional_info.map(|s| s.to_string()),
-        });
 
         Ok(res)
     }
