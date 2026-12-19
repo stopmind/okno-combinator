@@ -9,7 +9,6 @@ use axum::{
     http::StatusCode,
     response::IntoResponse,
 };
-use futures::{StreamExt, TryStreamExt, stream};
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
 use url::Url;
@@ -60,18 +59,8 @@ pub async fn submit(State(ctx): State<ApiCtx>, Json(submit_req): Json<SubmitRequ
         None
     };
 
-    let tags_id: Vec<_> = match stream::iter(&submit_req.tags)
-        .then(|title| ctx.db.get_tag_id_by_title(title))
-        .try_collect()
-        .await
-    {
-        Ok(ids) => ids,
-        Err(err) if err.is_not_found() => return Ok("Invalid tags".into_response()),
-        Err(err) => return Err(err.into()),
-    };
-
     let (id, date) = ctx
-        .db
+        .subs
         .create_submission(
             SubmissionStatus::Unverified,
             &submit_req.name,
@@ -79,10 +68,9 @@ pub async fn submit(State(ctx): State<ApiCtx>, Json(submit_req): Json<SubmitRequ
             &submit_req.author,
             submit_req.additional_info.as_deref(),
             user_id,
+            submit_req.tags.iter().map(String::as_str),
         )
         .await?;
-
-    ctx.db.add_submission_tags(id, tags_id).await?;
 
     let response = SubmissionResponse {
         base: SubmissionWithTags {

@@ -1,18 +1,15 @@
 use crate::{
     api::{ApiCtx, ApiResult},
-    model::users::{Notification, Role, User, UserId},
+    model::users::{Role, User, UserId},
 };
 use axum::{
     Json,
-    extract::{Path, Query, State, WebSocketUpgrade, ws::WebSocket},
+    extract::{Path, Query, State},
     http::StatusCode,
-    response::{IntoResponse, Response},
+    response::IntoResponse,
 };
-use futures::SinkExt;
-use log::{error, warn};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
-use tokio::sync::broadcast::error::RecvError;
 
 #[derive(Deserialize)]
 pub struct NewUserRequest {
@@ -49,6 +46,14 @@ struct UserResponse {
     is_banned: bool,
     reputation: i32,
     bio: Option<String>,
+    itch: Option<String>,
+    youtube: Option<String>,
+    tg_channel: Option<String>,
+    soundcloud: Option<String>,
+    bandcamp: Option<String>,
+    github: Option<String>,
+    boosty: Option<String>,
+    site: Option<String>,
 }
 
 impl From<User> for UserResponse {
@@ -60,6 +65,14 @@ impl From<User> for UserResponse {
             is_banned: user.is_banned,
             reputation: user.reputation,
             bio: user.bio,
+            itch: user.itch,
+            youtube: user.youtube,
+            tg_channel: user.tg_channel,
+            soundcloud: user.soundcloud,
+            bandcamp: user.bandcamp,
+            github: user.github,
+            boosty: user.boosty,
+            site: user.site,
         }
     }
 }
@@ -199,38 +212,4 @@ pub async fn get_users_count(State(ctx): State<ApiCtx>) -> ApiResult {
 pub async fn get_users_top(State(ctx): State<ApiCtx>, Query(query): Query<TopQuery>) -> ApiResult {
     let top = ctx.users.get_users_top(query.offset, query.count).await?;
     Ok(Json(top).into_response())
-}
-
-pub async fn notifications_websocket(
-    State(ctx): State<ApiCtx>,
-    upgrade: WebSocketUpgrade,
-) -> Response {
-    upgrade.on_upgrade(|mut socket| async move {
-        let mut receiver = ctx.users.get_notifications_receiver();
-
-        loop {
-            match receiver.recv().await {
-                Ok(event) => {
-                    if let Err(err) = send_msg(&mut socket, event).await {
-                        error!("failed to send event: {err}");
-                    }
-                }
-                Err(RecvError::Lagged(count)) => {
-                    warn!("websocket connection dropped {count} events");
-                }
-                Err(RecvError::Closed) => {
-                    error!("events channel closed!");
-                    let _ = socket.close().await;
-                    break;
-                }
-            }
-        }
-    })
-}
-
-async fn send_msg(socket: &mut WebSocket, notification: Notification) -> anyhow::Result<()> {
-    socket
-        .send(serde_json::to_string(&notification)?.into())
-        .await?;
-    Ok(())
 }

@@ -10,6 +10,7 @@ use diesel::{
 };
 use diesel_async::{RunQueryDsl, futures_util::TryStreamExt};
 use diesel_enums::pg_enum;
+use rand::random_range;
 use serde::{Deserialize, Serialize};
 use std::str::FromStr;
 use thiserror::Error;
@@ -40,7 +41,7 @@ impl FromStr for SubmissionStatus {
     }
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
 #[derive(HasQuery)]
 #[diesel(table_name = submissions)]
@@ -623,5 +624,21 @@ impl Database {
             .await
             .map_err(Into::into)
             .map(|count: i64| count as u32)
+    }
+
+    pub async fn random_submission(&self) -> DbResult<Submission> {
+        let mut conn = self.pool.get().await?;
+        let count = self
+            .count_submissions_with_status(SubmissionStatus::Verified)
+            .await?;
+        let idx = random_range(0..count);
+
+        Submission::query()
+            .filter(submissions::status.eq(SubmissionStatus::Verified))
+            .limit(1)
+            .offset(idx as i64)
+            .first(&mut conn)
+            .await
+            .map_err(Into::into)
     }
 }

@@ -1,5 +1,3 @@
-extern crate core;
-
 pub mod api;
 mod config;
 mod db;
