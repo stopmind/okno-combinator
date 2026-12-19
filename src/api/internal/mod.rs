@@ -40,6 +40,6 @@ pub fn scheme() -> Router<ApiCtx> {
         .route("/users/with_role/{role}", get(users::get_users_with_role))
         .route("/users/count", get(users::get_users_count))
         .route("/top", get(users::get_users_top))
-        .route("/submissions/random", post(submissions::random))
+        .route("/submissions/random", get(submissions::random))
         .route("/events_ws", get(events::websocket))
 }
