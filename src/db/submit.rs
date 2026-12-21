@@ -1,5 +1,5 @@
 use super::{Database, DbResult, schema::*};
-use crate::model::{submissions::Rate, users::UserId};
+use crate::service::{submissions::Rate, users::UserId};
 use chrono::NaiveDate;
 use diesel::{
     AsChangeset, BoolExpressionMethods, ExpressionMethods, HasQuery, Insertable,

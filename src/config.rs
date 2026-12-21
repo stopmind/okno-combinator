@@ -1,4 +1,4 @@
-use crate::model::users::UserId;
+use crate::service::users::UserId;
 use serde::Deserialize;
 use std::{collections::BTreeSet, env, fs, io, path::PathBuf};
 use thiserror::Error;

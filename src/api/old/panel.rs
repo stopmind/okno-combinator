@@ -8,7 +8,7 @@ use crate::{
         DbResult,
         users::{EditField, EditRequest},
     },
-    model::users::{Role, UserId},
+    service::users::{Role, UserId},
 };
 use axum::{
     Json, Router,

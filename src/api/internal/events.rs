@@ -1,4 +1,4 @@
-use crate::{api::ApiCtx, db::Submission, model::users::Notification};
+use crate::{api::ApiCtx, db::Submission, service::users::Notification};
 use axum::{
     extract::{State, WebSocketUpgrade, ws::WebSocket},
     response::Response,

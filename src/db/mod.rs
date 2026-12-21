@@ -11,7 +11,7 @@ use diesel_migrations::{EmbeddedMigrations, MigrationHarness, embed_migrations};
 use std::error::Error;
 use thiserror::Error;
 
-use crate::{AResult, model};
+use crate::{AResult, service};
 pub use gamejams::*;
 pub use submit::*;
 
@@ -58,7 +58,7 @@ impl<T> DbResultExt<T> for DbResult<T> {
 
     fn into_model_result(self) -> AResult<T> {
         match self {
-            Err(DbError::UserNotFound) => Err(model::users::UserIdNotFound.into()),
+            Err(DbError::UserNotFound) => Err(service::users::UserIdNotFound.into()),
             Err(err) => Err(err.into()),
             Ok(val) => Ok(val),
         }

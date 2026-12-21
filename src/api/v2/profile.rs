@@ -1,6 +1,6 @@
 use crate::{
     api::{ApiCtx, ApiResult},
-    model::users::{EditUser, Role, User, UserId},
+    service::users::{EditUser, Role, User, UserId},
 };
 use axum::{
     Json,

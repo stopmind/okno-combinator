@@ -1,12 +1,12 @@
 pub mod api;
 mod config;
 mod db;
-pub mod model;
+pub mod service;
 
 use crate::{
     config::Config,
     db::Database,
-    model::{submissions::Submissions, users::Users},
+    service::{submissions::Submissions, users::Users},
 };
 use log::LevelFilter;
 use std::sync::Arc;

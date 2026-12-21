@@ -1,6 +1,6 @@
 use crate::{
     api::{ApiCtx, ApiResult},
-    model::users::Notification,
+    service::users::Notification,
 };
 use axum::{
     Json,

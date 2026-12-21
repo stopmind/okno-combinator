@@ -1,7 +1,7 @@
 use crate::{
     config::Config,
     db::Database,
-    model::{
+    service::{
         submissions::Submissions,
         users::{UserIdNotFound, Users},
     },

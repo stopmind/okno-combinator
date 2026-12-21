@@ -1,7 +1,7 @@
 use crate::{
     AResult, db,
     db::{Database, Submission, SubmissionStatus},
-    model::users::{UserId, Users},
+    service::users::{UserId, Users},
 };
 use chrono::NaiveDate;
 use diesel_async::futures_util::stream;

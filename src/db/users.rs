@@ -1,7 +1,7 @@
 use super::schema::*;
 use crate::{
     db::{Database, DbError, DbResult, DbResultExt},
-    model::users::{Notification, Role, TopRecord, User, UserId},
+    service::users::{Notification, Role, TopRecord, User, UserId},
 };
 use diesel::{
     AsChangeset, BoolExpressionMethods, ExpressionMethods, HasQuery, Insertable, OptionalExtension,

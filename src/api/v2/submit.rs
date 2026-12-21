@@ -1,7 +1,7 @@
 use crate::{
     api::{ApiCtx, ApiResult, v2::profile::AuthInfo},
     db::{Order, SubmissionStatus, SubmissionWithTags},
-    model::{submissions::Rate, users::UserId},
+    service::{submissions::Rate, users::UserId},
 };
 use axum::{
     Json,
