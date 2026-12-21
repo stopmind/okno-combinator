@@ -1,7 +1,7 @@
 use crate::{
-    api::{ApiCtx, ApiResult, v2::profile::AuthInfo},
+    api::{ApiCtx, ApiResult, utils, v2::profile::AuthInfo},
     db::{Order, SubmissionStatus, SubmissionWithTags},
-    service::{submissions::Rate, users::UserId},
+    service::{itch_data::is_itch_url, submissions::Rate, users::UserId},
 };
 use axum::{
     Json,
@@ -10,6 +10,7 @@ use axum::{
     response::IntoResponse,
 };
 use chrono::NaiveDate;
+use log::error;
 use serde::{Deserialize, Serialize};
 use serde_qs::axum::QsQuery;
 
@@ -84,6 +85,17 @@ pub async fn query_submissions(
 
     let mut response: Vec<_> = subs.into_iter().map(SubmissionResponse::from).collect();
 
+    for sub in response.iter_mut() {
+        let Ok(url) = sub.link.parse() else { continue };
+        if !is_itch_url(&url) {
+            continue;
+        }
+        match ctx.itch.get_game_data(url).await {
+            Err(err) => error!("failed to fetch data about game {}: {err}", sub.link),
+            Ok(data) => sub.screenshots_count = data.screenshots.len(),
+        }
+    }
+
     if let Some(auth) = auth {
         for sub in response.iter_mut() {
             sub.rate = ctx
@@ -94,6 +106,19 @@ pub async fn query_submissions(
     }
 
     Ok(Json(response))
+}
+
+pub async fn get_submission_screenshot(
+    State(ctx): State<ApiCtx>,
+    Path((id, index)): Path<(i32, u32)>,
+) -> ApiResult {
+    let sub = ctx.subs.get_submission(id).await?;
+    let data = ctx.itch.get_game_data(sub.link).await?;
+    if let Some(screenshoot) = data.screenshots.get(index as usize) {
+        utils::proxy(&ctx.client, screenshoot.clone()).await
+    } else {
+        Ok(StatusCode::NOT_FOUND.into_response())
+    }
 }
 
 pub async fn get_submissions_count(
@@ -134,6 +159,7 @@ pub struct SubmissionResponse {
     pub user_id: Option<UserId>,
     pub rating: i32,
     pub rate: Option<Rate>,
+    pub screenshots_count: usize,
 }
 
 impl From<SubmissionWithTags> for SubmissionResponse {
@@ -150,6 +176,7 @@ impl From<SubmissionWithTags> for SubmissionResponse {
             user_id: value.base.user_id,
             rating: value.base.rating,
             rate: None,
+            screenshots_count: 0,
         }
     }
 }

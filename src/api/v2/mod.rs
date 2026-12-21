@@ -16,6 +16,10 @@ pub fn scheme(ctx: ApiCtx) -> Router<ApiCtx> {
             get(profile::get_my_profile).post(profile::update_my_profile),
         )
         .route("/submissions", get(submit::query_submissions))
+        .route(
+            "/submissions/{id}/screenshoots/{idx}",
+            get(submit::get_submission_screenshot),
+        )
         .route("/submissions/{id}/rate/up", put(submit::rate_submission_up))
         .route(
             "/submissions/{id}/rate/down",

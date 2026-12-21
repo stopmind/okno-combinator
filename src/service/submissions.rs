@@ -39,6 +39,10 @@ impl Submissions {
         self.new_submissions.subscribe()
     }
 
+    pub async fn get_submission(&self, id: i32) -> AResult<Submission> {
+        self.db.get_submission(id).await.map_err(Into::into)
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub async fn edit_submission(
         &self,

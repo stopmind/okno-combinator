@@ -6,7 +6,7 @@ pub mod service;
 use crate::{
     config::Config,
     db::Database,
-    service::{submissions::Submissions, users::Users},
+    service::{itch_data::ItchData, submissions::Submissions, users::Users},
 };
 use log::LevelFilter;
 use std::sync::Arc;
@@ -21,10 +21,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let db = Database::connect(&config.database_url).await?;
     let users = Arc::new(Users::new(db.clone(), config.clone()));
     let subs = Submissions::new(db.clone(), users.clone());
+    let itch_data = ItchData::default();
 
     tokio::spawn(users.clear_token_worker());
 
-    api::serve(db, config, users, subs).await;
+    api::serve(db, config, users, subs, itch_data).await;
 
     Ok(())
 }

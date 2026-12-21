@@ -2,6 +2,7 @@ use crate::{
     config::Config,
     db::Database,
     service::{
+        itch_data::ItchData,
         submissions::Submissions,
         users::{UserIdNotFound, Users},
     },
@@ -26,6 +27,7 @@ use tower_http::cors::CorsLayer;
 
 mod internal;
 mod old;
+mod utils;
 mod v2;
 
 struct ApiContext {
@@ -34,6 +36,7 @@ struct ApiContext {
     config: Arc<Config>,
     users: Arc<Users>,
     subs: Submissions,
+    itch: ItchData,
 }
 
 type ApiCtx = Arc<ApiContext>;
@@ -116,13 +119,20 @@ fn open_unix_socket(path: &Path) -> io::Result<UnixListener> {
     UnixListener::bind(path)
 }
 
-pub async fn serve(db: Database, config: Arc<Config>, users: Arc<Users>, subs: Submissions) {
+pub async fn serve(
+    db: Database,
+    config: Arc<Config>,
+    users: Arc<Users>,
+    subs: Submissions,
+    itch: ItchData,
+) {
     let ctx = Arc::new(ApiContext {
         client: Client::builder().http1_only().build().unwrap(),
         config,
         users,
         db,
         subs,
+        itch,
     });
 
     let tcp = match TcpListener::bind(&ctx.config.listen_addr).await {
