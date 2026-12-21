@@ -1,0 +1,4 @@
+ALTER TABLE users
+    ADD COLUMN respect INT NOT NULL DEFAULT (0),
+    ADD COLUMN respect_usage INT NOT NULL DEFAULT (0),
+    ADD COLUMN disrespect_usage INT NOT NULL DEFAULT (0);

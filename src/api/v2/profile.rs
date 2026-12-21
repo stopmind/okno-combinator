@@ -61,6 +61,7 @@ struct UserProfileResponse {
     pub github: Option<String>,
     pub boosty: Option<String>,
     pub site: Option<String>,
+    pub respect: i32
 }
 
 impl UserProfileResponse {
@@ -81,6 +82,7 @@ impl UserProfileResponse {
             github: user.github,
             boosty: user.boosty,
             site: user.site,
+            respect: user.respect
         }
     }
 }

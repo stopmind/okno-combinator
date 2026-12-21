@@ -36,7 +36,7 @@ pub enum DbError {
 
 impl DbError {
     pub fn is_not_found(&self) -> bool {
-        false
+        matches!(self, DbError::UserNotFound)
     }
 }
 

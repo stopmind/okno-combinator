@@ -5,16 +5,19 @@ use crate::{
 };
 use diesel::{
     AsChangeset, BoolExpressionMethods, ExpressionMethods, HasQuery, Insertable, OptionalExtension,
-    QueryDsl, delete,
+    QueryDsl, define_sql_function, delete,
     dsl::{count, exists},
     insert_into,
     pg::returning::old,
-    select, update,
+    select,
+    sql_types::Integer,
+    update,
 };
 use diesel_async::{RunQueryDsl, futures_util::TryStreamExt};
 use diesel_enums::pg_enum;
 use futures::StreamExt;
 use serde::Serialize;
+use std::ops::Add;
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -58,6 +61,7 @@ struct UserData {
     pub github: Option<String>,
     pub boosty: Option<String>,
     pub site: Option<String>,
+    pub respect: i32,
 }
 
 #[derive(AsChangeset)]
@@ -94,6 +98,10 @@ struct NotificationData {
     user_id: UserId,
     title: String,
     body: String,
+}
+
+define_sql_function! {
+    fn least(a: Integer, b: Integer) -> Integer;
 }
 
 impl From<NotificationData> for Notification {
@@ -179,6 +187,7 @@ impl Database {
             github: user.github,
             boosty: user.boosty,
             site: user.site,
+            respect: user.respect,
         })
     }
 
@@ -505,6 +514,57 @@ impl Database {
             .filter(edit_requests::id.eq(id))
             .execute(&mut conn)
             .await?;
+        Ok(())
+    }
+
+    /// returns true if max already was reached
+    pub async fn try_add_respect_usage(&self, id: UserId, max: i32) -> DbResult<bool> {
+        let mut conn = self.pool.get().await?;
+        update(users::table)
+            .set(users::respect_usage.eq(least(max, users::respect_usage + 1)))
+            .filter(users::id.eq(id))
+            .returning(old(users::respect_usage))
+            .get_result(&mut conn)
+            .await
+            .map_err(Into::into)
+            .user_not_found()
+            .map(|usage: i32| usage == max)
+    }
+
+    /// returns true if max already was reached
+    pub async fn try_add_disrespect_usage(&self, id: UserId, max: i32) -> DbResult<bool> {
+        let mut conn = self.pool.get().await?;
+        update(users::table)
+            .set(users::disrespect_usage.eq(least(max, users::disrespect_usage + 1)))
+            .filter(users::id.eq(id))
+            .returning(old(users::disrespect_usage))
+            .get_result(&mut conn)
+            .await
+            .map_err(Into::into)
+            .user_not_found()
+            .map(|usage: i32| usage == max)
+    }
+
+    pub async fn reset_usages(&self) -> DbResult<()> {
+        let mut conn = self.pool.get().await?;
+        update(users::table)
+            .set((users::disrespect_usage.eq(0), users::respect_usage.eq(0)))
+            .execute(&mut conn)
+            .await
+            .map_err(Into::into)
+            .user_not_found()?;
+        Ok(())
+    }
+
+    pub async fn add_user_respect(&self, id: UserId, points: i32) -> DbResult<()> {
+        let mut conn = self.pool.get().await?;
+        update(users::table)
+            .set(users::respect.eq(users::respect.add(points)))
+            .filter(users::id.eq(id))
+            .execute(&mut conn)
+            .await
+            .map_err(Into::into)
+            .user_not_found()?;
         Ok(())
     }
 }

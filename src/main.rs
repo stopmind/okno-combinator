@@ -23,8 +23,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let subs = Submissions::new(db.clone(), users.clone());
     let itch_data = ItchData::default();
 
-    tokio::spawn(users.clear_token_worker());
-
+    tokio::spawn(users.clone().clear_token_worker());
+    tokio::spawn(users.clone().reset_limits_worker());
+    
     api::serve(db, config, users, subs, itch_data).await;
 
     Ok(())

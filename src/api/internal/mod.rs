@@ -30,6 +30,22 @@ pub fn scheme() -> Router<ApiCtx> {
             post(users::create_user_notification),
         )
         .route(
+            "/users/{id}/respect",
+            post(users::respect_user),
+        )
+        .route(
+            "/users/{id}/disrespect",
+            post(users::disrespect_user),
+        )
+        .route(
+            "/users/{id}/add_respect_usage",
+            post(users::add_respect_usage),
+        )
+        .route(
+            "/users/{id}/add_disrespect_usage",
+            post(users::add_disrespect_usage),
+        )
+        .route(
             "/users/by_username/{username}",
             get(users::resolve_username),
         )

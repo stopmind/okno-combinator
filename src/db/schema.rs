@@ -177,6 +177,9 @@ diesel::table! {
         github -> Nullable<Text>,
         boosty -> Nullable<Text>,
         site -> Nullable<Text>,
+        respect -> Int4,
+        respect_usage -> Int4,
+        disrespect_usage -> Int4,
     }
 }
 

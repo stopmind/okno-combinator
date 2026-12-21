@@ -16,11 +16,14 @@ use std::{
     sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
+use chrono::{DateTime, Days, FixedOffset, Local, NaiveDate, NaiveDateTime, NaiveTime, TimeZone, Utc};
+use log::error;
 use thiserror::Error;
 use tokio::{
     sync::broadcast::{Receiver, Sender},
     time::sleep,
 };
+use tokio::time::sleep_until;
 
 pub type UserId = i64;
 
@@ -60,6 +63,7 @@ pub struct User {
     pub github: Option<String>,
     pub boosty: Option<String>,
     pub site: Option<String>,
+    pub respect: i32
 }
 
 pub struct EditUser {
@@ -95,7 +99,7 @@ struct Tokens {
 pub struct Users {
     db: Database,
     notification: Sender<Notification>,
-    tokens: Arc<Mutex<Tokens>>,
+    tokens: Mutex<Tokens>,
     config: Arc<Config>,
 }
 
@@ -199,12 +203,25 @@ impl Users {
         }
     }
 
-    pub fn clear_token_worker(&self) -> impl Future<Output = !> + Send + Sync + 'static {
-        let tokens = Arc::clone(&self.tokens);
-        async move {
-            loop {
-                sleep(TOKEN_LIVE_DURATION).await;
-                tokens.lock().unwrap().clear_tokens();
+    pub async fn clear_token_worker(self: Arc<Self>) -> ! {
+        loop {
+            sleep(TOKEN_LIVE_DURATION).await;
+            self.tokens.lock().unwrap().clear_tokens();
+        }
+    }
+
+    pub async fn reset_limits_worker(self: Arc<Self>) -> ! {
+        const MOSCOW_TIME: FixedOffset = FixedOffset::east_opt(3 * 3600).unwrap();
+        const TIME: NaiveTime = NaiveTime::from_hms_opt(0, 0, 0).unwrap();
+
+        loop {
+            let now = Utc::now().with_timezone(&MOSCOW_TIME);
+            let target = (now + Days::new(1)).with_time(TIME).unwrap();
+
+            let duration = Duration::from_millis((target - now).num_milliseconds() as u64);
+            sleep(duration).await;
+            if let Err(err) = self.db.reset_usages().await {
+                error!("failed to reset usage: {err}")
             }
         }
     }
