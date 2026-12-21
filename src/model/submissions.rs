@@ -1,11 +1,13 @@
 use crate::{
-    AResult,
+    AResult, db,
     db::{Database, Submission, SubmissionStatus},
     model::users::{UserId, Users},
 };
 use chrono::NaiveDate;
 use diesel_async::futures_util::stream;
+use diesel_enums::pg_enum;
 use futures::{StreamExt, TryStreamExt};
+use serde::Serialize;
 use std::sync::Arc;
 use tokio::sync::broadcast::{Receiver, Sender};
 
@@ -13,6 +15,15 @@ pub struct Submissions {
     db: Database,
     users: Arc<Users>,
     new_submissions: Sender<Submission>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+#[pg_enum]
+#[db(sql_type=db::schema::sql_types::SubmissionRate)]
+pub enum Rate {
+    Up,
+    Down,
 }
 
 impl Submissions {
@@ -116,5 +127,49 @@ impl Submissions {
 
     pub async fn random_submission(&self) -> AResult<Submission> {
         self.db.random_submission().await.map_err(Into::into)
+    }
+
+    pub async fn rate_submission(
+        &self,
+        user_id: UserId,
+        sub_id: i32,
+        rate: Option<Rate>,
+    ) -> AResult<()> {
+        let mut val = 0;
+        let old = if let Some(rate) = rate {
+            match rate {
+                Rate::Down => val -= 1,
+                Rate::Up => val += 1,
+            }
+
+            self.db
+                .set_user_submission_rate(user_id, sub_id, rate)
+                .await?
+        } else {
+            self.db.delete_user_submission_rate(user_id, sub_id).await?
+        };
+
+        match old {
+            None => {}
+            Some(Rate::Down) => val += 1,
+            Some(Rate::Up) => val -= 1,
+        }
+
+        if val != 0 {
+            self.db.add_submission_rating(sub_id, val).await?;
+        }
+
+        Ok(())
+    }
+
+    pub async fn get_user_submission_rate(
+        &self,
+        sub_id: i32,
+        user_id: UserId,
+    ) -> AResult<Option<Rate>> {
+        self.db
+            .get_user_submission_rate(sub_id, user_id)
+            .await
+            .map_err(Into::into)
     }
 }

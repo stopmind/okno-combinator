@@ -83,6 +83,7 @@ pub async fn submit(State(ctx): State<ApiCtx>, Json(submit_req): Json<SubmitRequ
                 date,
                 author: submit_req.author,
                 additional_info: submit_req.additional_info,
+                rating: 0,
             },
             tags: submit_req.tags,
         },

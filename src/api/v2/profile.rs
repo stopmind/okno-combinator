@@ -3,9 +3,9 @@ use crate::{
     model::users::{EditUser, Role, User, UserId},
 };
 use axum::{
-    Extension, Json,
-    extract::{Path, Request, State},
-    http::{StatusCode, header},
+    Json,
+    extract::{FromRequestParts, OptionalFromRequestParts, Path, Request, State},
+    http::{StatusCode, header, request::Parts},
     middleware::Next,
     response::{IntoResponse, Response},
 };
@@ -21,7 +21,27 @@ const AUTH_TOKEN_COOKIE: &str = "oknoweb_auth_token";
 
 #[derive(Copy, Clone)]
 pub struct AuthInfo {
-    user_id: UserId,
+    pub user_id: UserId,
+}
+
+impl<S: Send + Sync> FromRequestParts<S> for AuthInfo {
+    type Rejection = StatusCode;
+
+    async fn from_request_parts(parts: &mut Parts, _: &S) -> Result<Self, Self::Rejection> {
+        parts
+            .extensions
+            .get()
+            .copied()
+            .ok_or(StatusCode::UNAUTHORIZED)
+    }
+}
+
+impl<S: Send + Sync> OptionalFromRequestParts<S> for AuthInfo {
+    type Rejection = ();
+
+    async fn from_request_parts(parts: &mut Parts, _: &S) -> Result<Option<Self>, Self::Rejection> {
+        Ok(parts.extensions.get().copied())
+    }
 }
 
 #[derive(Serialize)]
@@ -84,20 +104,14 @@ pub async fn auth(
     mut req: Request,
     next: Next,
 ) -> Response {
-    let Some(cookie) = cookies.get(AUTH_TOKEN_COOKIE) else {
-        return StatusCode::UNAUTHORIZED.into_response();
-    };
-    let token = cookie.value();
-    match ctx.users.auth_user(token) {
-        Ok(user_id) => {
+    if let Some(cookie) = cookies.get(AUTH_TOKEN_COOKIE) {
+        let token = cookie.value();
+        if let Ok(user_id) = ctx.users.auth_user(token) {
             req.extensions_mut().insert(AuthInfo { user_id });
-            next.run(req).await
         }
-        Err(err) => {
-            error!("failed to auth user: {err}");
-            StatusCode::UNAUTHORIZED.into_response()
-        }
-    }
+    };
+
+    next.run(req).await
 }
 
 pub async fn login(State(ctx): State<ApiCtx>, Json(token): Json<String>) -> ApiResult {
@@ -115,10 +129,7 @@ pub async fn login(State(ctx): State<ApiCtx>, Json(token): Json<String>) -> ApiR
     Ok([(header::SET_COOKIE, cookie)].into_response())
 }
 
-pub async fn get_my_profile(
-    State(ctx): State<ApiCtx>,
-    Extension(auth): Extension<AuthInfo>,
-) -> ApiResult {
+pub async fn get_my_profile(State(ctx): State<ApiCtx>, auth: AuthInfo) -> ApiResult {
     let id = auth.user_id;
     let user = ctx.users.get_user(id).await?;
     let response = UserProfileResponse::from_user(id, user);
@@ -127,7 +138,7 @@ pub async fn get_my_profile(
 
 pub async fn update_my_profile(
     State(ctx): State<ApiCtx>,
-    Extension(auth): Extension<AuthInfo>,
+    auth: AuthInfo,
     Json(request): Json<UserEditRequest>,
 ) -> ApiResult {
     ctx.users

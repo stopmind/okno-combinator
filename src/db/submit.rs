@@ -1,12 +1,14 @@
 use super::{Database, DbResult, schema::*};
-use crate::model::users::UserId;
+use crate::model::{submissions::Rate, users::UserId};
 use chrono::NaiveDate;
 use diesel::{
-    AsChangeset, ExpressionMethods, HasQuery, Insertable, NullableExpressionMethods, QueryDsl,
-    SelectableHelper, delete,
+    AsChangeset, BoolExpressionMethods, ExpressionMethods, HasQuery, Insertable,
+    NullableExpressionMethods, OptionalExtension, QueryDsl, SelectableHelper, delete,
     dsl::{array, exists},
     expression::array_comparison::AsInExpression,
-    insert_into, select, update,
+    insert_into,
+    pg::returning::old,
+    select, update,
 };
 use diesel_async::{RunQueryDsl, futures_util::TryStreamExt};
 use diesel_enums::pg_enum;
@@ -54,6 +56,7 @@ pub struct Submission {
     pub date: NaiveDate,
     pub author: String,
     pub additional_info: Option<String>,
+    pub rating: i32,
 }
 
 #[derive(Debug, Serialize)]
@@ -137,6 +140,14 @@ struct NewTagCategory<'a> {
     title: &'a str,
     panel_only: bool,
     order: i32,
+}
+
+#[derive(Insertable, AsChangeset)]
+#[diesel(table_name = user_submission_rate)]
+struct NewUserSubmissionRate {
+    user_id: UserId,
+    submission_id: i32,
+    rate: Option<Rate>,
 }
 
 pub enum Order {
@@ -640,5 +651,93 @@ impl Database {
             .first(&mut conn)
             .await
             .map_err(Into::into)
+    }
+
+    pub async fn set_user_submission_rate(
+        &self,
+        user_id: UserId,
+        sub_id: i32,
+        rate: Rate,
+    ) -> DbResult<Option<Rate>> {
+        let mut conn = self.pool.get().await?;
+        let res = update(user_submission_rate::table)
+            .filter(
+                user_submission_rate::user_id
+                    .eq(user_id)
+                    .and(user_submission_rate::submission_id.eq(sub_id)),
+            )
+            .set(user_submission_rate::rate.eq(rate))
+            .returning(old(user_submission_rate::rate))
+            .get_result(&mut conn)
+            .await;
+
+        match res {
+            Ok(val) => Ok(val),
+            Err(diesel::result::Error::NotFound) => {
+                let record = NewUserSubmissionRate {
+                    user_id,
+                    submission_id: sub_id,
+                    rate: Some(rate),
+                };
+
+                record
+                    .insert_into(user_submission_rate::table)
+                    .execute(&mut conn)
+                    .await?;
+
+                Ok(None)
+            }
+            Err(err) => Err(err.into()),
+        }
+    }
+
+    pub async fn delete_user_submission_rate(
+        &self,
+        user_id: UserId,
+        sub_id: i32,
+    ) -> DbResult<Option<Rate>> {
+        let mut conn = self.pool.get().await?;
+        delete(user_submission_rate::table)
+            .filter(
+                user_submission_rate::user_id
+                    .eq(user_id)
+                    .and(user_submission_rate::submission_id.eq(sub_id)),
+            )
+            .returning(user_submission_rate::rate)
+            .get_result(&mut conn)
+            .await
+            .optional()
+            .map_err(Into::into)
+            .map(Option::flatten)
+    }
+
+    pub async fn add_submission_rating(&self, sub_id: i32, points: i32) -> DbResult<()> {
+        let mut conn = self.pool.get().await?;
+        update(submissions::table)
+            .set(submissions::rating.eq(submissions::rating + points))
+            .filter(submissions::id.eq(sub_id))
+            .execute(&mut conn)
+            .await?;
+        Ok(())
+    }
+
+    pub async fn get_user_submission_rate(
+        &self,
+        sub_id: i32,
+        user_id: UserId,
+    ) -> DbResult<Option<Rate>> {
+        let mut conn = self.pool.get().await?;
+        user_submission_rate::table
+            .select(user_submission_rate::rate)
+            .filter(
+                user_submission_rate::user_id
+                    .eq(user_id)
+                    .and(user_submission_rate::submission_id.eq(sub_id)),
+            )
+            .first(&mut conn)
+            .await
+            .optional()
+            .map_err(Into::into)
+            .map(Option::flatten)
     }
 }

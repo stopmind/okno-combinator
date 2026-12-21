@@ -7,6 +7,11 @@ pub mod sql_types {
     pub struct EditField;
 
     #[derive(Clone, diesel::query_builder::QueryId, diesel::sql_types::SqlType)]
+    #[diesel(postgres_type(name = "submission_rate"))]
+    #[diesel(enum_type)]
+    pub struct SubmissionRate;
+
+    #[derive(Clone, diesel::query_builder::QueryId, diesel::sql_types::SqlType)]
     #[diesel(postgres_type(name = "submission_status"))]
     #[diesel(enum_type)]
     pub struct SubmissionStatus;
@@ -20,6 +25,15 @@ pub mod rust_types {
         Bio,
         #[diesel(rename = "site")]
         Site,
+    }
+
+    #[derive(Clone, Copy, Debug, Eq, PartialEq, diesel::types::Enum)]
+    #[diesel(sql_type = super::sql_types::SubmissionRate)]
+    pub enum SubmissionRate {
+        #[diesel(rename = "down")]
+        Down,
+        #[diesel(rename = "up")]
+        Up,
     }
 
     #[derive(Clone, Copy, Debug, Eq, PartialEq, diesel::types::Enum)]
@@ -115,6 +129,7 @@ diesel::table! {
         author -> Text,
         additional_info -> Nullable<Text>,
         user_id -> Nullable<Int8>,
+        rating -> Int4,
     }
 }
 
@@ -132,6 +147,17 @@ diesel::table! {
         id -> Int4,
         category_id -> Int4,
         title -> Text,
+    }
+}
+
+diesel::table! {
+    use diesel::sql_types::*;
+    use super::sql_types::SubmissionRate;
+
+    user_submission_rate (submission_id, user_id) {
+        submission_id -> Int4,
+        user_id -> Int8,
+        rate -> Nullable<SubmissionRate>,
     }
 }
 
@@ -170,6 +196,8 @@ diesel::joinable!(submission_tag -> submissions (submission_id));
 diesel::joinable!(submission_tag -> tags (tag_id));
 diesel::joinable!(submissions -> users (user_id));
 diesel::joinable!(tags -> tag_categories (category_id));
+diesel::joinable!(user_submission_rate -> submissions (submission_id));
+diesel::joinable!(user_submission_rate -> users (user_id));
 diesel::joinable!(users_roles -> users (user_id));
 
 diesel::allow_tables_to_appear_in_same_query!(
@@ -183,6 +211,7 @@ diesel::allow_tables_to_appear_in_same_query!(
     submissions,
     tag_categories,
     tags,
+    user_submission_rate,
     users,
     users_roles,
 );

@@ -1,8 +1,14 @@
 use crate::{
-    api::{ApiCtx, ApiResult},
+    api::{ApiCtx, ApiResult, v2::profile::AuthInfo},
     db::{Order, SubmissionStatus, SubmissionWithTags},
+    model::{submissions::Rate, users::UserId},
 };
-use axum::{Json, extract::State};
+use axum::{
+    Json,
+    extract::{Path, State},
+    http::StatusCode,
+    response::IntoResponse,
+};
 use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};
 use serde_qs::axum::QsQuery;
@@ -63,6 +69,7 @@ fn query_default_status() -> Vec<SubmissionStatus> {
 
 pub async fn query_submissions(
     State(ctx): State<ApiCtx>,
+    auth: Option<AuthInfo>,
     query: QsQuery<SubmissionsQuery>,
 ) -> ApiResult<Json<Vec<SubmissionResponse>>> {
     let subs = ctx
@@ -75,7 +82,17 @@ pub async fn query_submissions(
         )
         .await?;
 
-    let response = subs.into_iter().map(SubmissionResponse::from).collect();
+    let mut response: Vec<_> = subs.into_iter().map(SubmissionResponse::from).collect();
+
+    if let Some(auth) = auth {
+        for sub in response.iter_mut() {
+            sub.rate = ctx
+                .db
+                .get_user_submission_rate(sub.id, auth.user_id)
+                .await?;
+        }
+    }
+
     Ok(Json(response))
 }
 
@@ -114,6 +131,9 @@ pub struct SubmissionResponse {
     pub author: String,
     pub additional_info: Option<String>,
     pub tags: Vec<String>,
+    pub user_id: Option<UserId>,
+    pub rating: i32,
+    pub rate: Option<Rate>,
 }
 
 impl From<SubmissionWithTags> for SubmissionResponse {
@@ -127,6 +147,57 @@ impl From<SubmissionWithTags> for SubmissionResponse {
             author: value.base.author,
             additional_info: value.base.additional_info,
             tags: value.tags,
+            user_id: value.base.user_id,
+            rating: value.base.rating,
+            rate: None,
         }
     }
+}
+
+const MIN_REPUTATION_FOR_RATING: i32 = 20;
+
+pub async fn rate_submission_up(
+    State(ctx): State<ApiCtx>,
+    auth: AuthInfo,
+    Path(sub_id): Path<i32>,
+) -> ApiResult {
+    let user = ctx.users.get_user(auth.user_id).await?;
+    if user.reputation < MIN_REPUTATION_FOR_RATING {
+        return Ok(StatusCode::FORBIDDEN.into_response());
+    };
+
+    ctx.subs
+        .rate_submission(auth.user_id, sub_id, Some(Rate::Up))
+        .await?;
+    Ok(StatusCode::OK.into_response())
+}
+
+pub async fn rate_submission_down(
+    State(ctx): State<ApiCtx>,
+    auth: AuthInfo,
+    Path(sub_id): Path<i32>,
+) -> ApiResult {
+    let user = ctx.users.get_user(auth.user_id).await?;
+    if user.reputation < MIN_REPUTATION_FOR_RATING {
+        return Ok(StatusCode::FORBIDDEN.into_response());
+    };
+
+    ctx.subs
+        .rate_submission(auth.user_id, sub_id, Some(Rate::Down))
+        .await?;
+    Ok(StatusCode::OK.into_response())
+}
+
+pub async fn unrate_submission(
+    State(ctx): State<ApiCtx>,
+    auth: AuthInfo,
+    Path(sub_id): Path<i32>,
+) -> ApiResult {
+    let user = ctx.users.get_user(auth.user_id).await?;
+    if user.reputation < MIN_REPUTATION_FOR_RATING {
+        return Ok(StatusCode::FORBIDDEN.into_response());
+    };
+
+    ctx.subs.rate_submission(auth.user_id, sub_id, None).await?;
+    Ok(StatusCode::OK.into_response())
 }

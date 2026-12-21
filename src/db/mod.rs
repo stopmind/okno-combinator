@@ -1,5 +1,5 @@
 mod gamejams;
-mod schema;
+pub mod schema;
 mod submit;
 pub mod users;
 
