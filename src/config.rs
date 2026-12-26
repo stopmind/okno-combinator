@@ -2,7 +2,6 @@ use crate::service::users::UserId;
 use serde::Deserialize;
 use std::{collections::BTreeSet, env, fs, io, path::PathBuf};
 use thiserror::Error;
-use url::Url;
 
 const CONFIG_PATH_VAR: &str = "OKNO_COMBINATOR_CONFIG";
 const DEFAULT_CONFIG_PATH: &str = "/etc/okno-combinator.toml";

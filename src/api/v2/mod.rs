@@ -4,6 +4,7 @@ use axum::{
     routing::{delete, get, post, put},
 };
 
+pub mod auth;
 mod profile;
 mod submit;
 
@@ -27,5 +28,5 @@ pub fn scheme(ctx: ApiCtx) -> Router<ApiCtx> {
         )
         .route("/submissions/{id}/rate", delete(submit::unrate_submission))
         .route("/submissions/count", get(submit::get_submissions_count))
-        .layer(middleware::from_fn_with_state(ctx, profile::auth))
+        .layer(middleware::from_fn_with_state(ctx, auth::auth))
 }

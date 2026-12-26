@@ -1,5 +1,5 @@
 use crate::{
-    api::{ApiContext, ApiCtx, ApiResult, utils},
+    api::{ApiContext, ApiCtx, ApiResult, utils, v2::auth::AuthInfo},
     db::{Submission, SubmissionStatus, SubmissionWithTags},
 };
 use anyhow::anyhow;
@@ -52,12 +52,17 @@ pub async fn get_submissions(State(ctx): State<ApiCtx>) -> ApiResult {
     Ok(Json(model).into_response())
 }
 
-pub async fn submit(State(ctx): State<ApiCtx>, Json(submit_req): Json<SubmitRequest>) -> ApiResult {
-    let user_id = if let Some(token) = submit_req.token.as_deref() {
-        Some(ctx.users.auth_user(token)?)
-    } else {
-        None
-    };
+pub async fn submit(
+    State(ctx): State<ApiCtx>,
+    auth: Option<AuthInfo>,
+    Json(submit_req): Json<SubmitRequest>,
+) -> ApiResult {
+    let mut user_id = auth.map(|a| a.user_id);
+    if user_id.is_none()
+        && let Some(token) = submit_req.token.as_deref()
+    {
+        user_id = Some(ctx.users.auth_user(token)?)
+    }
 
     let (id, date) = ctx
         .subs

@@ -8,6 +8,8 @@ use crate::{
 };
 use anyhow::{anyhow, bail};
 use base64::{Engine, prelude::BASE64_URL_SAFE_NO_PAD};
+use chrono::{Days, FixedOffset, NaiveTime, Utc};
+use log::error;
 use rand::{RngExt, SeedableRng, rngs::SysRng};
 use rand_chacha::ChaCha20Rng;
 use serde::{Deserialize, Serialize};
@@ -16,14 +18,11 @@ use std::{
     sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
-use chrono::{DateTime, Days, FixedOffset, Local, NaiveDate, NaiveDateTime, NaiveTime, TimeZone, Utc};
-use log::error;
 use thiserror::Error;
 use tokio::{
     sync::broadcast::{Receiver, Sender},
     time::sleep,
 };
-use tokio::time::sleep_until;
 
 pub type UserId = i64;
 
@@ -63,7 +62,7 @@ pub struct User {
     pub github: Option<String>,
     pub boosty: Option<String>,
     pub site: Option<String>,
-    pub respect: i32
+    pub respect: i32,
 }
 
 pub struct EditUser {
@@ -128,8 +127,7 @@ impl Users {
                 rng: ChaCha20Rng::try_from_rng(&mut SysRng).unwrap(),
                 tokens_users: Default::default(),
                 users_tokens: Default::default(),
-            })
-            .into(),
+            }),
         }
     }
 

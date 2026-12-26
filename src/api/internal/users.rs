@@ -54,7 +54,7 @@ struct UserResponse {
     github: Option<String>,
     boosty: Option<String>,
     site: Option<String>,
-    respect: i32
+    respect: i32,
 }
 
 impl From<User> for UserResponse {
@@ -218,34 +218,22 @@ pub async fn get_users_top(State(ctx): State<ApiCtx>, Query(query): Query<TopQue
 
 const MAX_USAGE: i32 = 3;
 
-pub async fn add_respect_usage(
-    State(ctx): State<ApiCtx>,
-    Path(id): Path<UserId>
-) -> ApiResult {
+pub async fn add_respect_usage(State(ctx): State<ApiCtx>, Path(id): Path<UserId>) -> ApiResult {
     let result = ctx.db.try_add_respect_usage(id, MAX_USAGE).await?;
     Ok(Json(result).into_response())
 }
 
-pub async fn add_disrespect_usage(
-    State(ctx): State<ApiCtx>,
-    Path(id): Path<UserId>
-) -> ApiResult {
+pub async fn add_disrespect_usage(State(ctx): State<ApiCtx>, Path(id): Path<UserId>) -> ApiResult {
     let result = ctx.db.try_add_disrespect_usage(id, MAX_USAGE).await?;
     Ok(Json(result).into_response())
 }
 
-pub async fn respect_user(
-    State(ctx): State<ApiCtx>,
-    Path(id): Path<UserId>
-) -> ApiResult {
+pub async fn respect_user(State(ctx): State<ApiCtx>, Path(id): Path<UserId>) -> ApiResult {
     ctx.db.add_user_respect(id, 1).await?;
     Ok(StatusCode::OK.into_response())
 }
 
-pub async fn disrespect_user(
-    State(ctx): State<ApiCtx>,
-    Path(id): Path<UserId>
-) -> ApiResult {
+pub async fn disrespect_user(State(ctx): State<ApiCtx>, Path(id): Path<UserId>) -> ApiResult {
     ctx.db.add_user_respect(id, -1).await?;
     Ok(StatusCode::OK.into_response())
 }

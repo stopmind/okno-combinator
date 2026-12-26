@@ -25,7 +25,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     tokio::spawn(users.clone().clear_token_worker());
     tokio::spawn(users.clone().reset_limits_worker());
-    
+
     api::serve(db, config, users, subs, itch_data).await;
 
     Ok(())

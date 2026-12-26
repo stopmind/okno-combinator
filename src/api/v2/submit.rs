@@ -1,5 +1,5 @@
 use crate::{
-    api::{ApiCtx, ApiResult, utils, v2::profile::AuthInfo},
+    api::{ApiCtx, ApiResult, utils, v2::auth::AuthInfo},
     db::{Order, SubmissionStatus, SubmissionWithTags},
     service::{itch_data::is_itch_url, submissions::Rate, users::UserId},
 };
