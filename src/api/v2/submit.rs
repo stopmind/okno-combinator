@@ -162,6 +162,21 @@ pub struct SubmissionResponse {
     pub screenshots_count: usize,
 }
 
+/*
+id: number,
+status: "unverified" | "verified" | "rejected",
+name: string,
+link: string,
+date: date ("YYYY-MM-DD"),
+author: string,
+additionalInfo: string | null,
+tags: [String],
+userId: number | null,
+rating: number,
+rate: up | down | null (оценка текущего пользователя, null если оценки нет или вход не выполнен),
+screenshotsCount: number
+*/
+
 impl From<SubmissionWithTags> for SubmissionResponse {
     fn from(value: SubmissionWithTags) -> Self {
         Self {

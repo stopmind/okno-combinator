@@ -4,10 +4,11 @@ use crate::{
 };
 use axum::{
     Json,
-    extract::{Path, Query, State},
+    extract::{Query, State},
     response::IntoResponse,
 };
 use serde::{Deserialize, Serialize};
+use crate::api::v2::auth::AuthInfo;
 
 #[derive(Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -42,17 +43,16 @@ impl From<Notification> for NotificationResponse {
 
 pub async fn get_user_notifications(
     State(ctx): State<ApiCtx>,
-    Path(token): Path<String>,
+    auth: AuthInfo,
     Query(query): Query<NotificationsQuery>,
 ) -> ApiResult {
-    let user = ctx.users.auth_user(&token)?;
 
     let data = match query.filter {
-        NotificationFiler::New => ctx.db.get_no_seen_notifications(user).await?,
-        NotificationFiler::All => ctx.db.get_all_notifications(user).await?,
+        NotificationFiler::New => ctx.db.get_no_seen_notifications(auth.user_id).await?,
+        NotificationFiler::All => ctx.db.get_all_notifications(auth.user_id).await?,
     };
 
-    ctx.db.mark_all_notifications_seen(user).await?;
+    ctx.db.mark_all_notifications_seen(auth.user_id).await?;
 
     let model: Vec<_> = data.into_iter().map(NotificationResponse::from).collect();
     Ok(Json(model).into_response())

@@ -98,7 +98,7 @@ fn scheme(ctx: Arc<ApiContext>) -> Router {
         .route("/community/content", get(gamejams::get_all_community_content))
         .route("/community/content/{id}", get(gamejams::get_community_content))
         .route("/community/content/{id}/cover", get(gamejams::get_community_content_cover))
-        .route("/profile/{token}/notifications", get(profile::get_user_notifications))
+        .route("/profile/notifications", get(profile::get_user_notifications))
         
         .nest("/v2/", v2::scheme(ctx.clone()))
 
