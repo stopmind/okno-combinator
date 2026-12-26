@@ -143,9 +143,17 @@ pub async fn get_user_profile(State(ctx): State<ApiCtx>, Path(id): Path<UserId>)
     Ok(Json(response).into_response())
 }
 
-pub async fn get_user_card(State(ctx): State<ApiCtx>, Path(id): Path<UserId>) -> ApiResult {
+async fn response_card(ctx: ApiCtx, id: UserId) -> ApiResult {
     let card = ctx.users.get_user_card(id).await?;
     Ok(([(header::CONTENT_TYPE, "image/jpeg")], card.inner).into_response())
+}
+
+pub async fn get_user_card(State(ctx): State<ApiCtx>, Path(id): Path<UserId>) -> ApiResult {
+    response_card(ctx, id).await
+}
+
+pub async fn get_my_card(State(ctx): State<ApiCtx>, auth: AuthInfo) -> ApiResult {
+    response_card(ctx, auth.user_id).await
 }
 
 async fn response_user_avatar(ctx: ApiCtx, user_id: UserId) -> ApiResult {

@@ -24,6 +24,7 @@ pub fn scheme(ctx: ApiCtx) -> Router<ApiCtx> {
                 .post(profile::set_my_avatar)
                 .delete(profile::delete_my_avatar),
         )
+        .route("/me/card", get(profile::get_my_card))
         .route("/submissions", get(submit::query_submissions))
         .route(
             "/submissions/{id}/screenshoots/{idx}",
