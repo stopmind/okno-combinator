@@ -5,6 +5,7 @@ use crate::{
         Database, DbResultExt,
         users::{EditField, EditRequest, UserLinks},
     },
+    service::user_card::{CardGenerationRequester, CardImage},
 };
 use anyhow::{anyhow, bail};
 use base64::{Engine, prelude::BASE64_URL_SAFE_NO_PAD};
@@ -13,16 +14,21 @@ use log::error;
 use rand::{RngExt, SeedableRng, rngs::SysRng};
 use rand_chacha::ChaCha20Rng;
 use serde::{Deserialize, Serialize};
+use skia_safe::{Data, EncodedImageFormat, IRect, Image, image::RequiredProperties};
 use std::{
     collections::{BTreeMap, BTreeSet},
+    path::PathBuf,
     sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
 use thiserror::Error;
 use tokio::{
+    fs,
     sync::broadcast::{Receiver, Sender},
     time::sleep,
 };
+
+pub const MAX_AVATAR_SIZE: i32 = 800;
 
 pub type UserId = i64;
 
@@ -85,6 +91,11 @@ pub struct TopRecord {
     pub first_name: String,
 }
 
+pub struct AvatarImage {
+    /// jpeg image
+    pub inner: Vec<u8>,
+}
+
 const TOKEN_LIVE_DURATION: Duration = Duration::from_hours(24);
 
 type TokenBase = [u8; 9];
@@ -100,6 +111,7 @@ pub struct Users {
     notification: Sender<Notification>,
     tokens: Mutex<Tokens>,
     config: Arc<Config>,
+    card: CardGenerationRequester,
 }
 
 impl Tokens {
@@ -117,18 +129,25 @@ impl Tokens {
     }
 }
 
+#[derive(Debug, Error)]
+#[error("invalid avatar image")]
+pub struct InvalidAvatarImage;
+
 impl Users {
-    pub fn new(db: Database, config: Arc<Config>) -> Self {
-        Self {
+    pub fn new(db: Database, config: Arc<Config>, card: CardGenerationRequester) -> AResult<Self> {
+        std::fs::create_dir_all(config.storage_path.join("avatars"))?;
+
+        Ok(Self {
             db,
             config,
             notification: Sender::new(20),
             tokens: Mutex::new(Tokens {
-                rng: ChaCha20Rng::try_from_rng(&mut SysRng).unwrap(),
+                rng: ChaCha20Rng::try_from_rng(&mut SysRng)?,
                 tokens_users: Default::default(),
                 users_tokens: Default::default(),
             }),
-        }
+            card,
+        })
     }
 
     pub fn get_notifications_receiver(&self) -> Receiver<Notification> {
@@ -407,5 +426,69 @@ impl Users {
         }
 
         Ok(())
+    }
+
+    pub async fn get_user_card(&self, id: UserId) -> AResult<CardImage> {
+        let user = self.get_user(id).await?;
+        let name = user.username.unwrap_or(user.first_name);
+        let subs_count = self.db.get_user_submissions_count(id).await?;
+        let avatar = self.get_user_avatar(id).await?;
+
+        self.card
+            .request_image(id, name, user.reputation, user.respect, subs_count, avatar)
+            .await
+    }
+
+    fn get_avatar_path(&self, id: UserId) -> PathBuf {
+        self.config.storage_path.join(format!("avatars/{id}.jpeg"))
+    }
+
+    pub async fn get_user_avatar(&self, id: UserId) -> AResult<Option<AvatarImage>> {
+        match fs::read(self.get_avatar_path(id)).await {
+            Ok(inner) => Ok(Some(AvatarImage { inner })),
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(err) => Err(err.into()),
+        }
+    }
+
+    pub async fn set_user_avatar(&self, id: UserId, avatar: AvatarImage) -> AResult<()> {
+        let avatar = check_avatar(avatar).ok_or(InvalidAvatarImage)?;
+
+        fs::write(self.get_avatar_path(id), &avatar.inner)
+            .await
+            .map_err(Into::into)
+    }
+
+    pub async fn delete_user_avatar(&self, id: UserId) -> AResult<()> {
+        match fs::remove_file(self.get_avatar_path(id)).await {
+            Ok(_) => Ok(()),
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(err) => Err(err.into()),
+        }
+    }
+}
+
+fn check_avatar(avatar: AvatarImage) -> Option<AvatarImage> {
+    let data = Data::new_copy(&avatar.inner);
+    let image = Image::from_encoded(data)?;
+
+    if image.width() > MAX_AVATAR_SIZE || image.height() > MAX_AVATAR_SIZE {
+        let image = image.make_subset(
+            None,
+            IRect::new(
+                0,
+                0,
+                image.width().min(MAX_AVATAR_SIZE as _),
+                image.height().min(MAX_AVATAR_SIZE as _),
+            ),
+            RequiredProperties::default(),
+        )?;
+
+        let data = image.encode(None, EncodedImageFormat::JPEG, None)?;
+        Some(AvatarImage {
+            inner: data.to_vec(),
+        })
+    } else {
+        Some(avatar)
     }
 }

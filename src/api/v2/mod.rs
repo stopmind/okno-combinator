@@ -12,9 +12,17 @@ pub fn scheme(ctx: ApiCtx) -> Router<ApiCtx> {
     Router::new()
         .route("/login", post(profile::login))
         .route("/user/{id}", get(profile::get_user_profile))
+        .route("/user/{id}/card", get(profile::get_user_card))
+        .route("/user/{id}/avatar", get(profile::get_user_avatar))
         .route(
             "/me",
             get(profile::get_my_profile).post(profile::update_my_profile),
+        )
+        .route(
+            "/me/avatar",
+            get(profile::get_my_avatar)
+                .post(profile::set_my_avatar)
+                .delete(profile::delete_my_avatar),
         )
         .route("/submissions", get(submit::query_submissions))
         .route(

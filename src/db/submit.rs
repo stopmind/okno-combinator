@@ -4,7 +4,7 @@ use chrono::NaiveDate;
 use diesel::{
     AsChangeset, BoolExpressionMethods, ExpressionMethods, HasQuery, Insertable,
     NullableExpressionMethods, OptionalExtension, QueryDsl, SelectableHelper, delete,
-    dsl::{array, exists},
+    dsl::{array, count, exists},
     expression::array_comparison::AsInExpression,
     insert_into,
     pg::returning::old,
@@ -739,5 +739,16 @@ impl Database {
             .optional()
             .map_err(Into::into)
             .map(Option::flatten)
+    }
+
+    pub async fn get_user_submissions_count(&self, user: UserId) -> DbResult<u32> {
+        let mut conn = self.pool.get().await?;
+        submissions::table
+            .select(count(submissions::id))
+            .filter(submissions::user_id.eq(user))
+            .first(&mut conn)
+            .await
+            .map_err(Into::into)
+            .map(|v: i64| v as _)
     }
 }

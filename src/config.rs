@@ -24,6 +24,8 @@ pub struct Config {
     pub database_url: String,
     pub listen_addr: String,
     pub unix_path: PathBuf,
+    pub assets_path: PathBuf,
+    pub storage_path: PathBuf,
     pub super_admins: BTreeSet<UserId>,
 }
 

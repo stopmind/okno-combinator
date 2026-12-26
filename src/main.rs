@@ -6,7 +6,10 @@ pub mod service;
 use crate::{
     config::Config,
     db::Database,
-    service::{itch_data::ItchData, submissions::Submissions, users::Users},
+    service::{
+        itch_data::ItchData, submissions::Submissions, user_card::start_cards_generation_worker,
+        users::Users,
+    },
 };
 use log::LevelFilter;
 use std::sync::Arc;
@@ -18,8 +21,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     stop_log::init(None, LevelFilter::Info);
 
     let config = Arc::new(Config::load()?);
+    let requester = start_cards_generation_worker(&config);
+
     let db = Database::connect(&config.database_url).await?;
-    let users = Arc::new(Users::new(db.clone(), config.clone()));
+    let users = Arc::new(Users::new(db.clone(), config.clone(), requester)?);
     let subs = Submissions::new(db.clone(), users.clone());
     let itch_data = ItchData::default();
 

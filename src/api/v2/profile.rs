@@ -3,11 +3,11 @@ use crate::{
         ApiCtx, ApiResult,
         v2::auth::{AUTH_TOKEN_COOKIE, AuthInfo},
     },
-    service::users::{EditUser, Role, User, UserId},
+    service::users::{AvatarImage, EditUser, Role, User, UserId},
 };
 use axum::{
-    Json,
-    extract::{Path, State},
+    Json, body,
+    extract::{FromRequest, Path, Request, State},
     http::{StatusCode, header},
     response::IntoResponse,
 };
@@ -72,6 +72,24 @@ pub struct UserEditRequest {
     site: Option<String>,
 }
 
+impl<S: Send + Sync> FromRequest<S> for AvatarImage {
+    type Rejection = StatusCode;
+
+    async fn from_request(req: Request, _: &S) -> Result<Self, Self::Rejection> {
+        let content_type = req.headers().get(header::CONTENT_TYPE);
+        if matches!(content_type, Some(val) if val == "image/jpeg") {
+            let data = body::to_bytes(req.into_body(), 10 * 1024 * 1024)
+                .await
+                .map_err(|_| StatusCode::PAYLOAD_TOO_LARGE)?;
+            Ok(AvatarImage {
+                inner: data.to_vec(),
+            })
+        } else {
+            Err(StatusCode::UNSUPPORTED_MEDIA_TYPE)
+        }
+    }
+}
+
 pub async fn login(State(ctx): State<ApiCtx>, Json(token): Json<String>) -> ApiResult {
     if let Err(err) = ctx.users.auth_user(&token) {
         error!("failed to auth user: {err}");
@@ -123,4 +141,39 @@ pub async fn get_user_profile(State(ctx): State<ApiCtx>, Path(id): Path<UserId>)
     let user = ctx.users.get_user(id).await?;
     let response = UserProfileResponse::from_user(id, user);
     Ok(Json(response).into_response())
+}
+
+pub async fn get_user_card(State(ctx): State<ApiCtx>, Path(id): Path<UserId>) -> ApiResult {
+    let card = ctx.users.get_user_card(id).await?;
+    Ok(([(header::CONTENT_TYPE, "image/jpeg")], card.inner).into_response())
+}
+
+async fn response_user_avatar(ctx: ApiCtx, user_id: UserId) -> ApiResult {
+    if let Some(data) = ctx.users.get_user_avatar(user_id).await? {
+        return Ok(([(header::CONTENT_TYPE, "image/jpeg")], data.inner).into_response());
+    }
+
+    Ok(StatusCode::NOT_FOUND.into_response())
+}
+
+pub async fn get_user_avatar(State(ctx): State<ApiCtx>, Path(id): Path<UserId>) -> ApiResult {
+    response_user_avatar(ctx, id).await
+}
+
+pub async fn get_my_avatar(State(ctx): State<ApiCtx>, auth: AuthInfo) -> ApiResult {
+    response_user_avatar(ctx, auth.user_id).await
+}
+
+pub async fn set_my_avatar(
+    State(ctx): State<ApiCtx>,
+    auth: AuthInfo,
+    avatar: AvatarImage,
+) -> ApiResult {
+    ctx.users.set_user_avatar(auth.user_id, avatar).await?;
+    Ok(StatusCode::OK.into_response())
+}
+
+pub async fn delete_my_avatar(State(ctx): State<ApiCtx>, auth: AuthInfo) -> ApiResult {
+    ctx.users.delete_user_avatar(auth.user_id).await?;
+    Ok(StatusCode::OK.into_response())
 }
