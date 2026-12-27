@@ -445,6 +445,7 @@ impl Database {
             ))
             .offset(offset as i64)
             .limit(count as i64)
+            .order(users::reputation.desc())
             .load_stream(&mut conn)
             .await?
             .map_ok(|(id, rep, username, first_name)| TopRecord {
