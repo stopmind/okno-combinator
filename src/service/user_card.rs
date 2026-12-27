@@ -28,7 +28,7 @@ struct GenerationRequest {
     reputation: i32,
     respect: i32,
     submits_count: u32,
-    avatar_image: Option<AvatarImage>,
+    avatar_image: AvatarImage,
     resp_sender: oneshot::Sender<CardImage>,
 }
 
@@ -44,7 +44,7 @@ impl CardGenerationRequester {
         reputation: i32,
         respect: i32,
         submits_count: u32,
-        avatar_image: Option<AvatarImage>,
+        avatar_image: AvatarImage,
     ) -> AResult<CardImage> {
         let (resp_sender, resp_receiver) = oneshot::channel();
         self.sender
@@ -68,7 +68,6 @@ impl CardGenerationRequester {
 struct Resources {
     bg: Image,
     submit_icon: Image,
-    default_avatar: Image,
     text_paint: Paint,
     frame_paint: Paint,
     avatar_paint: Paint,
@@ -132,7 +131,6 @@ impl Resources {
         Some(Resources {
             bg: load_image(&path.join("oknoid_bg.png"))?,
             submit_icon: load_image(&path.join("oknoid_submit_icon.png"))?,
-            default_avatar: load_image(&path.join("default_avatar.png"))?,
             text_paint,
             frame_paint,
             avatar_paint: Paint::default(),
@@ -202,12 +200,11 @@ pub fn start_cards_generation_worker(config: &Config) -> CardGenerationRequester
                 );
             }
 
-            let avatar_image = request
-                .avatar_image
-                .and_then(|image| Image::from_encoded(Data::new_copy(&image.inner)));
-
-            let avatar_image = avatar_image.as_ref().unwrap_or(&resources.default_avatar);
-
+            let Some(avatar_image) =
+                Image::from_encoded(Data::new_copy(&request.avatar_image.inner))
+            else {
+                continue;
+            };
             let avatar_rect = Rect::new(54., 326., 465., 737.);
             canvas.draw_image_rect(avatar_image, None, avatar_rect, &resources.avatar_paint);
             canvas.draw_round_rect(avatar_rect, 4., 4., &resources.frame_paint);

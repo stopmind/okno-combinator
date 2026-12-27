@@ -91,6 +91,7 @@ pub struct TopRecord {
     pub first_name: String,
 }
 
+#[derive(Clone)]
 pub struct AvatarImage {
     /// jpeg image
     pub inner: Vec<u8>,
@@ -112,6 +113,7 @@ pub struct Users {
     tokens: Mutex<Tokens>,
     config: Arc<Config>,
     card: CardGenerationRequester,
+    default_avatar: AvatarImage,
 }
 
 impl Tokens {
@@ -136,6 +138,9 @@ pub struct InvalidAvatarImage;
 impl Users {
     pub fn new(db: Database, config: Arc<Config>, card: CardGenerationRequester) -> AResult<Self> {
         std::fs::create_dir_all(config.storage_path.join("avatars"))?;
+        let default_avatar = AvatarImage {
+            inner: std::fs::read(config.storage_path.join("default_avatar.jpg"))?,
+        };
 
         Ok(Self {
             db,
@@ -147,6 +152,7 @@ impl Users {
                 users_tokens: Default::default(),
             }),
             card,
+            default_avatar,
         })
     }
 
@@ -443,10 +449,12 @@ impl Users {
         self.config.storage_path.join(format!("avatars/{id}.jpeg"))
     }
 
-    pub async fn get_user_avatar(&self, id: UserId) -> AResult<Option<AvatarImage>> {
+    pub async fn get_user_avatar(&self, id: UserId) -> AResult<AvatarImage> {
         match fs::read(self.get_avatar_path(id)).await {
-            Ok(inner) => Ok(Some(AvatarImage { inner })),
-            Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Ok(inner) => Ok(AvatarImage { inner }),
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+                Ok(self.default_avatar.clone())
+            }
             Err(err) => Err(err.into()),
         }
     }

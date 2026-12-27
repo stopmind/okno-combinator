@@ -157,11 +157,8 @@ pub async fn get_my_card(State(ctx): State<ApiCtx>, auth: AuthInfo) -> ApiResult
 }
 
 async fn response_user_avatar(ctx: ApiCtx, user_id: UserId) -> ApiResult {
-    if let Some(data) = ctx.users.get_user_avatar(user_id).await? {
-        return Ok(([(header::CONTENT_TYPE, "image/jpeg")], data.inner).into_response());
-    }
-
-    Ok(StatusCode::NOT_FOUND.into_response())
+    let data = ctx.users.get_user_avatar(user_id).await?;
+    Ok(([(header::CONTENT_TYPE, "image/jpeg")], data.inner).into_response())
 }
 
 pub async fn get_user_avatar(State(ctx): State<ApiCtx>, Path(id): Path<UserId>) -> ApiResult {

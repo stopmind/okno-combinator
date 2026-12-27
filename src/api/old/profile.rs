@@ -1,5 +1,5 @@
 use crate::{
-    api::{ApiCtx, ApiResult},
+    api::{ApiCtx, ApiResult, v2::auth::AuthInfo},
     service::users::Notification,
 };
 use axum::{
@@ -8,7 +8,6 @@ use axum::{
     response::IntoResponse,
 };
 use serde::{Deserialize, Serialize};
-use crate::api::v2::auth::AuthInfo;
 
 #[derive(Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -46,7 +45,6 @@ pub async fn get_user_notifications(
     auth: AuthInfo,
     Query(query): Query<NotificationsQuery>,
 ) -> ApiResult {
-
     let data = match query.filter {
         NotificationFiler::New => ctx.db.get_no_seen_notifications(auth.user_id).await?,
         NotificationFiler::All => ctx.db.get_all_notifications(auth.user_id).await?,
