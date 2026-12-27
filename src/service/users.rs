@@ -139,7 +139,7 @@ impl Users {
     pub fn new(db: Database, config: Arc<Config>, card: CardGenerationRequester) -> AResult<Self> {
         std::fs::create_dir_all(config.storage_path.join("avatars"))?;
         let default_avatar = AvatarImage {
-            inner: std::fs::read(config.storage_path.join("default_avatar.jpg"))?,
+            inner: std::fs::read(config.assets_path.join("default_avatar.jpg"))?,
         };
 
         Ok(Self {
