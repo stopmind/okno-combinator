@@ -551,21 +551,21 @@ impl Database {
         update(users::table)
             .set((users::disrespect_usage.eq(0), users::respect_usage.eq(0)))
             .execute(&mut conn)
-            .await
-            .map_err(Into::into)
-            .user_not_found()?;
+            .await?;
         Ok(())
     }
 
     pub async fn add_user_respect(&self, id: UserId, points: i32) -> DbResult<()> {
         let mut conn = self.pool.get().await?;
-        update(users::table)
+        let changed = update(users::table)
             .set(users::respect.eq(users::respect.add(points)))
             .filter(users::id.eq(id))
             .execute(&mut conn)
-            .await
-            .map_err(Into::into)
-            .user_not_found()?;
+            .await?;
+
+        if changed == 0 {
+            return Err(DbError::UserNotFound);
+        }
         Ok(())
     }
 }
