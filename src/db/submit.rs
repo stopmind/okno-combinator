@@ -308,6 +308,25 @@ impl Database {
             .map_err(Into::into)
     }
 
+    pub async fn get_submission_with_tags(&self, sub_id: i32) -> DbResult<SubmissionWithTags> {
+        let mut conn = self.pool.get().await?;
+        submissions::table
+            .select((
+                Submission::as_select(),
+                array(
+                    tags::table
+                        .select(tags::title)
+                        .inner_join(submission_tag::table)
+                        .filter(submission_tag::submission_id.eq(submissions::id)),
+                ),
+            ))
+            .filter(submissions::id.eq(sub_id))
+            .first(&mut conn)
+            .await
+            .map(|(base, tags)| SubmissionWithTags { base, tags })
+            .map_err(Into::into)
+    }
+
     pub async fn get_submission_tags_titles(&self, sub_id: i32) -> DbResult<Vec<String>> {
         let mut conn = self.pool.get().await?;
         tags::table

@@ -26,6 +26,7 @@ pub fn scheme(ctx: ApiCtx) -> Router<ApiCtx> {
         )
         .route("/me/card", get(profile::get_my_card))
         .route("/submissions", get(submit::query_submissions))
+        .route("/submissions/{id}", get(submit::get_submission))
         .route(
             "/submissions/{id}/screenshoots/{idx}",
             get(submit::get_submission_screenshot),

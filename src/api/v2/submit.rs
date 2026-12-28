@@ -13,6 +13,7 @@ use chrono::NaiveDate;
 use log::error;
 use serde::{Deserialize, Serialize};
 use serde_qs::axum::QsQuery;
+use url::Url;
 
 #[derive(Deserialize, Copy, Clone, Default)]
 #[serde(rename_all = "camelCase")]
@@ -108,6 +109,32 @@ pub async fn query_submissions(
     Ok(Json(response))
 }
 
+pub async fn get_submission(
+    State(ctx): State<ApiCtx>,
+    auth: Option<AuthInfo>,
+    Path(id): Path<i32>,
+) -> ApiResult {
+    if let Ok(sub) = ctx.db.get_submission_with_tags(id).await {
+        let mut response = SubmissionResponse::from(sub);
+        if let Ok(url) = Url::parse(&response.link)
+            && is_itch_url(&url)
+        {
+            match ctx.itch.get_game_data(url).await {
+                Err(err) => error!("failed to fetch data about game {}: {err}", response.link),
+                Ok(data) => response.screenshots_count = data.screenshots.len(),
+            }
+        }
+
+        if let Some(auth) = auth {
+            response.rate = ctx.db.get_user_submission_rate(id, auth.user_id).await?;
+        }
+
+        Ok(Json(response).into_response())
+    } else {
+        Ok(StatusCode::NOT_FOUND.into_response())
+    }
+}
+
 pub async fn get_submission_screenshot(
     State(ctx): State<ApiCtx>,
     Path((id, index)): Path<(i32, u32)>,
@@ -161,21 +188,6 @@ pub struct SubmissionResponse {
     pub rate: Option<Rate>,
     pub screenshots_count: usize,
 }
-
-/*
-id: number,
-status: "unverified" | "verified" | "rejected",
-name: string,
-link: string,
-date: date ("YYYY-MM-DD"),
-author: string,
-additionalInfo: string | null,
-tags: [String],
-userId: number | null,
-rating: number,
-rate: up | down | null (оценка текущего пользователя, null если оценки нет или вход не выполнен),
-screenshotsCount: number
-*/
 
 impl From<SubmissionWithTags> for SubmissionResponse {
     fn from(value: SubmissionWithTags) -> Self {

@@ -477,22 +477,28 @@ impl Users {
     }
 
     pub async fn add_respect(&self, id: UserId, points: i32) -> AResult<()> {
-        self.db.add_user_respect(id, points).await
+        self.db
+            .add_user_respect(id, points)
+            .await
             .into_model_result()
     }
 
     pub async fn add_respect_usage(&self, id: UserId) -> AResult<bool> {
-        self.db.try_add_respect_usage(id, MAX_RESPECT_USAGE).await
+        self.db
+            .try_add_respect_usage(id, MAX_RESPECT_USAGE)
+            .await
             .into_model_result()
     }
 
     pub async fn add_disrespect_usage(&self, id: UserId) -> AResult<bool> {
-        self.db.try_add_disrespect_usage(id, MAX_RESPECT_USAGE).await
+        self.db
+            .try_add_disrespect_usage(id, MAX_RESPECT_USAGE)
+            .await
             .into_model_result()
     }
 }
 
-        fn check_avatar(avatar: AvatarImage) -> Option<AvatarImage> {
+fn check_avatar(avatar: AvatarImage) -> Option<AvatarImage> {
     let data = Data::new_copy(&avatar.inner);
     let image = Image::from_encoded(data)?;
 
