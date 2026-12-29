@@ -100,6 +100,7 @@ pub async fn login(State(ctx): State<ApiCtx>, Json(token): Json<String>) -> ApiR
         .http_only(true)
         .same_site(SameSite::Strict)
         .secure(true)
+        .path("/api")
         .to_string();
 
     Ok([(header::SET_COOKIE, cookie)].into_response())

@@ -81,7 +81,7 @@ pub async fn submit(
         base: SubmissionWithTags {
             base: Submission {
                 id,
-                user_id: None,
+                user_id,
                 status: SubmissionStatus::Unverified,
                 name: submit_req.name,
                 link: submit_req.link,

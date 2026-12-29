@@ -1,4 +1,5 @@
 use crate::{
+    api::v2::auth,
     config::Config,
     db::Database,
     service::{
@@ -100,7 +101,9 @@ fn scheme(ctx: Arc<ApiContext>) -> Router {
         .route("/community/content/{id}/cover", get(gamejams::get_community_content_cover))
         .route("/profile/notifications", get(profile::get_user_notifications))
         
-        .nest("/v2/", v2::scheme(ctx.clone()))
+        .nest("/v2/", v2::scheme())
+
+        .layer(middleware::from_fn_with_state(ctx.clone(), auth::auth))
 
         .with_state(ctx)
         .layer(CorsLayer::permissive());

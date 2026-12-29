@@ -1,6 +1,6 @@
 use crate::api::ApiCtx;
 use axum::{
-    Router, middleware,
+    Router,
     routing::{delete, get, post, put},
 };
 
@@ -8,7 +8,7 @@ pub mod auth;
 mod profile;
 mod submit;
 
-pub fn scheme(ctx: ApiCtx) -> Router<ApiCtx> {
+pub fn scheme() -> Router<ApiCtx> {
     Router::new()
         .route("/login", post(profile::login))
         .route("/user/{id}", get(profile::get_user_profile))
@@ -38,5 +38,4 @@ pub fn scheme(ctx: ApiCtx) -> Router<ApiCtx> {
         )
         .route("/submissions/{id}/rate", delete(submit::unrate_submission))
         .route("/submissions/count", get(submit::get_submissions_count))
-        .layer(middleware::from_fn_with_state(ctx, auth::auth))
 }
