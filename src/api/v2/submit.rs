@@ -50,6 +50,8 @@ pub struct SubmissionsQuery {
     tags: Vec<String>,
     #[serde(default)]
     sort: SubmissionsQuerySort,
+    #[serde(default)]
+    author_id: Option<UserId>,
 }
 
 #[derive(Deserialize)]
@@ -63,6 +65,8 @@ pub struct SubmissionsCountQuery {
     #[serde(default)]
     #[expect(dead_code)]
     tags: Vec<String>,
+    #[serde(default)]
+    author_id: Option<UserId>,
 }
 
 fn query_default_status() -> Vec<SubmissionStatus> {
@@ -80,6 +84,7 @@ pub async fn query_submissions(
             (query.size != 0).then_some(query.size),
             query.page * query.size,
             query.status.as_slice(),
+            query.author_id,
             query.sort.into(),
         )
         .await?;
@@ -154,7 +159,7 @@ pub async fn get_submissions_count(
 ) -> ApiResult<Json<SubmissionsCountResponse>> {
     let total = ctx
         .db
-        .query_submissions_count(query.status.as_slice())
+        .query_submissions_count(query.status.as_slice(), query.author_id)
         .await?;
     Ok(Json(SubmissionsCountResponse {
         total,

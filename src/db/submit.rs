@@ -609,6 +609,7 @@ impl Database {
         limit: Option<u32>,
         offset: u32,
         status: &[SubmissionStatus],
+        user_id: Option<UserId>,
         date_order: Option<Order>,
     ) -> DbResult<Vec<SubmissionWithTags>> {
         let mut conn = self.pool.get().await?;
@@ -630,6 +631,10 @@ impl Database {
             query = query.limit(limit as _);
         }
 
+        if let Some(user_id) = user_id {
+            query = query.filter(submissions::user_id.eq(user_id));
+        }
+
         match date_order {
             Some(Order::Desc) => query = query.order(submissions::date.desc()),
             Some(Order::Asc) => query = query.order(submissions::date.asc()),
@@ -645,11 +650,22 @@ impl Database {
             .map_err(Into::into)
     }
 
-    pub async fn query_submissions_count(&self, status: &[SubmissionStatus]) -> DbResult<u32> {
+    pub async fn query_submissions_count(
+        &self,
+        status: &[SubmissionStatus],
+        user_id: Option<UserId>,
+    ) -> DbResult<u32> {
         let mut conn = self.pool.get().await?;
-        submissions::table
+        let mut query = submissions::table
             .count()
             .filter(submissions::status.eq_any(status))
+            .into_boxed();
+
+        if let Some(user_id) = user_id {
+            query = query.filter(submissions::user_id.eq(user_id));
+        }
+
+        query
             .first(&mut conn)
             .await
             .map_err(Into::into)
