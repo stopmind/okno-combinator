@@ -209,7 +209,7 @@ pub fn start_cards_generation_worker(config: &Config) -> CardGenerationRequester
             canvas.draw_image_rect(avatar_image, None, avatar_rect, &resources.avatar_paint);
             canvas.draw_round_rect(avatar_rect, 4., 4., &resources.frame_paint);
 
-            let url = format!("https://oknoweb.ru/users/{}", request.id);
+            let url = format!("https://oknoweb.ru/oknoid/{}", request.id);
             let Ok(code) = QrCode::new(url.as_bytes()) else {
                 continue;
             };
